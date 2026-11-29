@@ -526,4 +526,87 @@ final class WindowSwitcherTests: XCTestCase {
         vm.sanitizeSelection()
         XCTAssertEqual(vm.selectedKey, w2.key)
     }
+
+    // MARK: - Batch B: Presentation
+
+    func testPresentationModeMigratesFromSavedGroupByApp() throws {
+        // Saved settings without a presentationMode field map truthfully:
+        // grouped → groupedWindows, ungrouped → windowGrid.
+        func decode(_ json: String) throws -> SwitcherSettings {
+            let data = try XCTUnwrap(json.data(using: .utf8))
+            return try JSONDecoder().decode(SwitcherSettings.self, from: data)
+        }
+
+        let grouped = try decode(#"{"groupByApp": true}"#)
+        XCTAssertEqual(grouped.presentationMode, .groupedWindows)
+        let ungrouped = try decode(#"{"groupByApp": false}"#)
+        XCTAssertEqual(ungrouped.presentationMode, .windowGrid)
+
+        // Explicit mode values round-trip; unknown values fall back to the default.
+        let explicit = try decode(#"{"presentationMode": "titles"}"#)
+        XCTAssertEqual(explicit.presentationMode, .titles)
+        let unknown = try decode(#"{"presentationMode": "hologram"}"#)
+        XCTAssertEqual(unknown.presentationMode, .groupedWindows)
+    }
+
+    func testAutoPanelSizeAdaptsToWindowCount() {
+        XCTAssertEqual(SwitcherPanelSize.auto.scale(windowCount: 4), 1.15)
+        XCTAssertEqual(SwitcherPanelSize.auto.scale(windowCount: 12), 1.0)
+        XCTAssertEqual(SwitcherPanelSize.auto.scale(windowCount: 40), 0.85)
+        // Explicit sizes ignore the count.
+        XCTAssertEqual(SwitcherPanelSize.large.scale(windowCount: 40), 1.15)
+        XCTAssertEqual(SwitcherPanelSize.small.scale(windowCount: 2), 0.85)
+    }
+
+    func testIconsModeNavigationAcrossApps() {
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "S1", rank: 0)
+        let w2 = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "X1", rank: 1)
+        let w3 = makeWindow(pid: 1, wid: 11, app: "Safari", title: "S2", rank: 2)
+        let w4 = makeWindow(pid: 3, wid: 30, app: "Finder", title: "F1", rank: 3)
+        let cols = WindowSorter.columns(from: [w1, w2, w3, w4], sortOrder: .lastUsed)
+        XCTAssertEqual(cols.map(\.appName), ["Safari", "Xcode", "Finder"])
+
+        // Initial icons selection: second app's most recent window.
+        XCTAssertEqual(SwitcherNavigation.initialIconsSelection(columns: cols), w2.key)
+
+        // Forward wraps Xcode → Finder; backward wraps Xcode → Safari (most recent window).
+        XCTAssertEqual(SwitcherNavigation.moveApp(current: w2.key, columns: cols, forward: true), w4.key)
+        XCTAssertEqual(SwitcherNavigation.moveApp(current: w2.key, columns: cols, forward: false), w1.key)
+
+        // ViewModel dispatch: icons mode walks apps on Tab and windows on Down.
+        let vm = SwitcherViewModel()
+        var settings = SwitcherSettings.default
+        settings.presentationMode = .applicationIcons
+        vm.load(windows: [w1, w2, w3, w4], settings: settings, backward: false)
+        XCTAssertEqual(vm.selectedKey, w2.key)
+        vm.navigate(.tabForward)
+        XCTAssertEqual(vm.selectedKey, w4.key)
+        vm.navigate(.down) // within Finder: wraps back to its first (only) window
+        XCTAssertEqual(vm.selectedKey, w4.key)
+        vm.navigate(.tabBackward) // Finder → Xcode
+        XCTAssertEqual(vm.selectedKey, w2.key)
+    }
+
+    func testTitlesModeUsesCompactListNavigation() {
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "S1", rank: 0)
+        let w2 = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "X1", rank: 1)
+        let w3 = makeWindow(pid: 3, wid: 30, app: "Finder", title: "F1", rank: 2)
+
+        let vm = SwitcherViewModel()
+        var settings = SwitcherSettings.default
+        settings.presentationMode = .titles
+        vm.load(windows: [w1, w2, w3], settings: settings, backward: false)
+        XCTAssertEqual(vm.selectedKey, w2.key) // second list row
+
+        vm.navigate(.down)
+        XCTAssertEqual(vm.selectedKey, w3.key)
+        vm.navigate(.right)
+        XCTAssertEqual(vm.selectedKey, w1.key) // wraps to top
+        vm.navigate(.up)
+        XCTAssertEqual(vm.selectedKey, w3.key) // wraps to bottom
+        vm.navigate(.tabBackward) // bottom → middle
+        XCTAssertEqual(vm.selectedKey, w2.key)
+
+        XCTAssertEqual(vm.titleEntries.map(\.key), [w1.key, w2.key, w3.key])
+    }
 }

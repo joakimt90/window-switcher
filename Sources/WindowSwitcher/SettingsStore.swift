@@ -105,14 +105,78 @@ enum SwitcherPanelSize: String, Codable, CaseIterable {
     case small
     case medium
     case large
+    case auto
 
     var label: String { rawValue.capitalized }
 
+    /// Fixed scale for the explicit sizes; `.auto` resolves through `scale(windowCount:)`.
     var scale: CGFloat {
         switch self {
         case .small: return 0.85
         case .medium: return 1
         case .large: return 1.15
+        case .auto: return 1
+        }
+    }
+
+    /// Auto sizing (B05): fewer windows render larger tiles; scale adapts to session
+    /// content so the panel never extends past the usable display.
+    func scale(windowCount: Int) -> CGFloat {
+        guard self == .auto else { return scale }
+        switch windowCount {
+        case ...6: return 1.15
+        case ...18: return 1.0
+        default: return 0.85
+        }
+    }
+}
+
+/// Panel presentation modes (B01–B03). Grouped Windows stays the default; the
+/// ungrouped flat grid, an app-icon strip and a compact title list are the modes.
+enum PresentationMode: String, Codable, CaseIterable, Equatable {
+    case groupedWindows
+    case windowGrid
+    case applicationIcons
+    case titles
+
+    var label: String {
+        switch self {
+        case .groupedWindows: return "Grouped Windows"
+        case .windowGrid: return "Window Grid"
+        case .applicationIcons: return "Application Icons"
+        case .titles: return "Titles"
+        }
+    }
+
+    var usesGroupedColumns: Bool { self == .groupedWindows }
+}
+
+/// Which display hosts the panel (B07).
+enum DisplayPlacement: String, Codable, CaseIterable, Equatable {
+    case activeDisplay
+    case pointerDisplay
+    case primaryDisplay
+
+    var label: String {
+        switch self {
+        case .activeDisplay: return "Active display"
+        case .pointerDisplay: return "Pointer display"
+        case .primaryDisplay: return "Primary display"
+        }
+    }
+}
+
+/// What text a row/tile shows (B08).
+enum TitleDisplay: String, Codable, CaseIterable, Equatable {
+    case windowTitle
+    case appName
+    case both
+
+    var label: String {
+        switch self {
+        case .windowTitle: return "Window title"
+        case .appName: return "App name"
+        case .both: return "Title and app name"
         }
     }
 }
@@ -133,6 +197,10 @@ struct SwitcherSettings: Codable, Equatable {
     var panelSize: SwitcherPanelSize = .medium
     var showWindowlessApps: Bool = false
     var minimizedPlacement: MinimizedPlacement = .natural
+    var presentationMode: PresentationMode = .groupedWindows
+    var displayPlacement: DisplayPlacement = .activeDisplay
+    var titleDisplay: TitleDisplay = .windowTitle
+    var showStateIndicators: Bool = true
 
     static let `default` = SwitcherSettings()
 
@@ -155,6 +223,10 @@ struct SwitcherSettings: Codable, Equatable {
         case panelSize
         case showWindowlessApps
         case minimizedPlacement
+        case presentationMode
+        case displayPlacement
+        case titleDisplay
+        case showStateIndicators
     }
 
     init(
@@ -171,7 +243,11 @@ struct SwitcherSettings: Codable, Equatable {
         appearance: SwitcherAppearance = .system,
         panelSize: SwitcherPanelSize = .medium,
         showWindowlessApps: Bool = false,
-        minimizedPlacement: MinimizedPlacement = .natural
+        minimizedPlacement: MinimizedPlacement = .natural,
+        presentationMode: PresentationMode = .groupedWindows,
+        displayPlacement: DisplayPlacement = .activeDisplay,
+        titleDisplay: TitleDisplay = .windowTitle,
+        showStateIndicators: Bool = true
     ) {
         self.groupByApp = groupByApp
         self.maxStackRows = max(1, maxStackRows)
@@ -187,6 +263,10 @@ struct SwitcherSettings: Codable, Equatable {
         self.panelSize = panelSize
         self.showWindowlessApps = showWindowlessApps
         self.minimizedPlacement = minimizedPlacement
+        self.presentationMode = presentationMode
+        self.displayPlacement = displayPlacement
+        self.titleDisplay = titleDisplay
+        self.showStateIndicators = showStateIndicators
     }
 
     init(from decoder: Decoder) throws {
@@ -211,6 +291,17 @@ struct SwitcherSettings: Codable, Equatable {
         self.panelSize = (try? container.decode(SwitcherPanelSize.self, forKey: .panelSize)) ?? defaults.panelSize
         self.showWindowlessApps = try container.decodeIfPresent(Bool.self, forKey: .showWindowlessApps) ?? defaults.showWindowlessApps
         self.minimizedPlacement = (try? container.decode(MinimizedPlacement.self, forKey: .minimizedPlacement)) ?? defaults.minimizedPlacement
+        // Presentation migration: saved grouped/ungrouped layouts map onto the new
+        // mode enum without changing the user's stored behaviour.
+        if container.contains(.presentationMode),
+           let decoded = try? container.decode(PresentationMode.self, forKey: .presentationMode) {
+            self.presentationMode = decoded
+        } else {
+            self.presentationMode = self.groupByApp ? .groupedWindows : .windowGrid
+        }
+        self.displayPlacement = (try? container.decode(DisplayPlacement.self, forKey: .displayPlacement)) ?? defaults.displayPlacement
+        self.titleDisplay = (try? container.decode(TitleDisplay.self, forKey: .titleDisplay)) ?? defaults.titleDisplay
+        self.showStateIndicators = try container.decodeIfPresent(Bool.self, forKey: .showStateIndicators) ?? defaults.showStateIndicators
     }
 }
 

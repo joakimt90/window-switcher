@@ -37,14 +37,14 @@ Baseline recorded 29 November 2026. Priorities and requirement IDs follow the co
 
 | ID | Priority | Status | Evidence and required acceptance |
 | --- | --- | --- | --- |
-| B01 | P0 | IMPLEMENTED, UNVERIFIED | Panel implements grouped headers, wrapping and scrolling. Older installed build passed header check. Repeat keyboard and pointer checks with crowded groups on candidate. |
-| B02 | P0 | MISSING | Panel has grouped and flat window grids. Verify one icon per eligible app, activation of its most recent window, and native fallback when ⌘Tab is unclaimed. |
-| B03 | P1 | MISSING | Flat grid is the nearest Panel layout. Verify compact title list, truncation, scrolling and focus. |
-| B04 | P1 | BLOCKED | Thumbnails depend on E01 and owner permission approval. Verify adaptive grid, aspect ratio and fallback. |
-| B05 | P1 | BLOCKED | Auto requires base Appearance sizing. Verify panel stays within the usable display at low and high window counts. |
-| B06 | P1 | PARTIAL | Discovery models minimized state. Verify truthful minimized/hidden/full-screen indicators and omit unknown Space numbers. |
-| B07 | P1 | PARTIAL | Panel and Discovery choose active display with fallback. Verify explicit active, pointer and primary placement on two displays. |
-| B08 | P1 | PARTIAL | Panel shows titles and app names by layout. Verify title options and full text access after truncation. |
+| B01 | P0 | IMPLEMENTED, UNVERIFIED | Grouped layout preserved unchanged (headers, wrapping, scrolling); automated wrapping/navigation coverage in `testLayoutWrappingAndRowNavigation`. Physical: repeat keyboard and pointer checks with crowded groups on candidate. |
+| B02 | P0 | IMPLEMENTED, UNVERIFIED | New Application Icons mode: horizontal icon strip, one icon per eligible app, selected icon emphasized with the app name beneath, activation of the app's most recently focused eligible window. Automated: `testIconsModeNavigationAcrossApps`. Native ⌘Tab remains available when unclaimed (passthrough, `testUnclaimedShortcutPassesThroughToNative`). Physical: visual + activation checks. |
+| B03 | P1 | IMPLEMENTED, UNVERIFIED | New compact Titles list: leading app icon, single-line truncated title, clear selection, scrolling and auto-scroll to selection. Automated: `testTitlesModeUsesCompactListNavigation`. Physical: crowded-list visual check. |
+| B04 | P1 | BLOCKED | Thumbnails depend on E01 and owner permission approval. No capture code, no Screen Recording request, and no placeholder setting that suggests thumbnails work. |
+| B05 | P1 | IMPLEMENTED, UNVERIFIED | Auto added to Small/Medium/Large; scale adapts to window count (≤6→1.15, ≤18→1.0, else 0.85) and the panel stays clamped to the usable display by existing bounds logic. Automated: `testAutoPanelSizeAdaptsToWindowCount`, `testPanelSizeChangesWrapping`. Physical: low/high window-count bounds check. |
+| B06 | P1 | IMPLEMENTED, UNVERIFIED | Optional compact indicators for minimized, hidden and full-screen, gated by `showStateIndicators` (default on); Space numbers are omitted entirely because macOS exposes no reliable per-window Space via supported APIs (A05). Automated: flags covered by A-batch tests. Physical: visual check with suspended windows present. |
+| B07 | P1 | IMPLEMENTED, UNVERIFIED | `DisplayPlacement` (active/pointer/primary) drives panel host display via `WindowStore` helpers; defaults to active display (previous behaviour). Physical: two connected displays required. |
+| B08 | P1 | IMPLEMENTED, UNVERIFIED | `TitleDisplay` (window title / app name / both) applied to Titles rows and Window Grid tiles; grouped rows keep window titles with full-title tooltips (`.help`) and full text in accessibility labels. Physical: verify options render and full titles are reachable. |
 | B09 | P2 | MISSING | Additional styling and animation controls not established in Panel. Verify each separately if approved. |
 
 ## C · Profiles and input

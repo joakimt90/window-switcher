@@ -131,7 +131,17 @@ private struct SwitcherSettingsPage: View {
             }
 
             Section("Windows") {
-                Toggle("Group windows by app", isOn: $settingsStore.settings.groupByApp)
+                Picker("Presentation", selection: Binding(
+                    get: { settingsStore.settings.presentationMode },
+                    set: { newMode in
+                        settingsStore.settings.presentationMode = newMode
+                        settingsStore.settings.groupByApp = newMode.usesGroupedColumns
+                    }
+                )) {
+                    ForEach(PresentationMode.allCases, id: \.self) { mode in
+                        Text(mode.label).tag(mode)
+                    }
+                }
 
                 Stepper(
                     "Max rows per stack: \(settingsStore.settings.maxStackRows)",
@@ -146,6 +156,21 @@ private struct SwitcherSettingsPage: View {
                         Text(scope.label).tag(scope)
                     }
                 }
+            }
+
+            Section("Placement & Titles") {
+                Picker("Panel placement", selection: $settingsStore.settings.displayPlacement) {
+                    ForEach(DisplayPlacement.allCases, id: \.self) { placement in
+                        Text(placement.label).tag(placement)
+                    }
+                }
+                Picker("Row text", selection: $settingsStore.settings.titleDisplay) {
+                    ForEach(TitleDisplay.allCases, id: \.self) { display in
+                        Text(display.label).tag(display)
+                    }
+                }
+                Toggle("Show state indicators", isOn: $settingsStore.settings.showStateIndicators)
+                Toggle("Include apps without windows", isOn: $settingsStore.settings.showWindowlessApps)
             }
 
             Section {

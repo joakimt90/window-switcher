@@ -359,6 +359,34 @@ struct SwitcherNavigation {
         }
     }
 
+    /// Moves the app-level selection in Application Icons mode (B02) across columns,
+    /// selecting each app's most recently focused window.
+    static func moveApp(
+        current: WindowKey?,
+        columns: [AppColumn],
+        forward: Bool
+    ) -> WindowKey? {
+        guard !columns.isEmpty else { return nil }
+        let idx = columns.firstIndex { col in
+            col.windows.contains(where: { $0.key == current })
+        } ?? 0
+        let next = (idx + (forward ? 1 : -1) + columns.count) % columns.count
+        return columns[next].windows.first?.key
+    }
+
+    /// Initial selection for Application Icons mode: the second app's most recent
+    /// window, mirroring the grouped/flat rule that the first press moves forward.
+    static func initialIconsSelection(columns: [AppColumn]) -> WindowKey? {
+        guard !columns.isEmpty else { return nil }
+        if columns.count >= 2 {
+            return columns[1].windows.first?.key
+        }
+        if columns[0].windows.count >= 2 {
+            return columns[0].windows[1].key
+        }
+        return columns[0].windows.first?.key
+    }
+
     /// Moves selection vertically:
     /// - In grouped mode: within the current column's window stack.
     /// - In flat mode: between wrapped rows (maintaining column index where possible).

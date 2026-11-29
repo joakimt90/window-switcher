@@ -171,7 +171,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     )
                     self.viewModel.windows = windows
                     self.viewModel.sanitizeSelection()
-                    self.panelController.relayoutIfVisible(on: self.windowStore.activeDisplayScreen(), appearance: newSettings.appearance)
+                    self.panelController.relayoutIfVisible(on: self.sessionScreen(), appearance: newSettings.appearance)
                 }
             }
             .store(in: &cancellables)
@@ -230,17 +230,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     // MARK: - Switcher Lifecycle
 
+    /// Panel host display per the placement preference (B07).
+    private func sessionScreen() -> NSScreen? {
+        switch settingsStore.settings.displayPlacement {
+        case .activeDisplay: return windowStore.activeDisplayScreen()
+        case .pointerDisplay: return windowStore.pointerDisplayScreen()
+        case .primaryDisplay: return windowStore.primaryDisplayScreen()
+        }
+    }
+
     private func handleShortcutTrigger(backward: Bool) {
         if !panelController.isVisible {
             let settings = settingsStore.settings
             let windows = windowStore.fetchWindows(
                 includeMinimized: settings.showMinimized,
                 ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
-                scope: settings.displayScope
+                scope: settings.displayScope,
+                includeWindowlessApps: settings.showWindowlessApps
             )
             guard !windows.isEmpty else { return }
 
-            let screen = windowStore.activeDisplayScreen()
+            let screen = sessionScreen()
             let maxWidth = max(260, (screen?.visibleFrame.width ?? 1200) - SwitcherLayoutGeometry.screenMargin * 2)
             viewModel.load(windows: windows, settings: settings, backward: backward)
             viewModel.updateLayoutBounds(maxPanelWidth: maxWidth)

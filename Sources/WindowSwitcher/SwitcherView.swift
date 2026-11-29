@@ -7,7 +7,7 @@ struct SwitcherView: View {
     let maxPanelHeight: CGFloat
     let onCommitWindow: (WindowItem) -> Void
 
-    private var scale: CGFloat { viewModel.panelSize.scale }
+    private var scale: CGFloat { viewModel.effectiveScale }
     private var flatTileWidth: CGFloat { SwitcherLayoutGeometry.flatTileWidth * scale }
     private var flatTileHeight: CGFloat { 106 * scale }
     private var flatSpacing: CGFloat { SwitcherLayoutGeometry.flatSpacing * scale }
@@ -22,10 +22,13 @@ struct SwitcherView: View {
         Group {
             if viewModel.windows.isEmpty {
                 emptyState
-            } else if viewModel.groupByApp {
-                groupedLayout
             } else {
-                flatLayout
+                switch viewModel.presentationMode {
+                case .groupedWindows: groupedLayout
+                case .windowGrid: flatLayout
+                case .applicationIcons: iconsLayout
+                case .titles: titlesLayout
+                }
             }
         }
         .padding(panelPadding)
@@ -39,6 +42,194 @@ struct SwitcherView: View {
         )
         .frame(maxWidth: maxPanelWidth, maxHeight: maxPanelHeight)
     }
+
+    /// Text shown for a window per the title display choice (B08).
+    private func displayText(_ item: WindowItem) -> String {
+        switch viewModel.titleDisplay {
+        case .windowTitle: return item.title
+        case .appName: return item.appName
+        case .both: return item.title == item.appName ? item.title : "\(item.title) — \(item.appName)"
+        }
+    }
+
+    /// Truthful compact state indicators (B06). Space numbers are omitted entirely:
+    /// macOS exposes no reliable per-window Space via supported APIs (see A05).
+    @ViewBuilder
+    private func stateIndicators(_ item: WindowItem) -> some View {
+        if viewModel.showStateIndicators, item.isMinimized || item.isHidden || item.isFullScreen {
+            HStack(spacing: 3) {
+                if item.isMinimized {
+                    Image(systemName: "minus.circle")
+                }
+                if item.isHidden {
+                    Image(systemName: "eye.slash")
+                }
+                if item.isFullScreen {
+                    Image(systemName: "arrow.up.left.and.arrow.down.right")
+                }
+            }
+            .font(.system(size: 10))
+            .foregroundStyle(.secondary)
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    // MARK: - Application Icons Strip (B02)
+
+    private var iconsLayout: some View {
+        let entries = viewModel.iconEntries
+        let iconSize: CGFloat = 46 * scale
+        let spacing: CGFloat = 10 * scale
+        let idealWidth = CGFloat(entries.count) * (iconSize + 16) + CGFloat(max(0, entries.count - 1)) * spacing + 4
+        let innerWidth = min(idealWidth, maxPanelWidth - panelPadding * 2)
+        let needsScroll = idealWidth > innerWidth
+        let selectedColumn = entries.first { col in
+            col.windows.contains(where: { $0.key == viewModel.selectedKey })
+        }
+
+        return ScrollViewReader { proxy in
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: spacing) {
+                    ForEach(entries) { col in
+                        iconTile(col, iconSize: iconSize)
+                            .id(col.pid)
+                    }
+                }
+                .padding(2)
+            }
+            .frame(width: innerWidth)
+            .onChange(of: viewModel.selectedKey) { _, newKey in
+                if let newKey,
+                   let owner = entries.first(where: { $0.windows.contains(where: { $0.key == newKey }) }) {
+                    withAnimation(.easeOut(duration: 0.08)) {
+                        proxy.scrollTo(owner.pid, anchor: .center)
+                    }
+                }
+            }
+        }
+        .overlay(alignment: .bottom) {
+            if let selectedColumn {
+                Text(selectedColumn.appName)
+                    .font(.system(size: 12 * scale, weight: .semibold))
+                    .lineLimit(1)
+                    .truncationMode(.tail)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 3)
+                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                    .padding(.bottom, 2)
+                    .accessibilityAddTraits(.isSelected)
+            }
+        }
+        .padding(.bottom, 22 * scale)
+    }
+
+    private func iconTile(_ column: AppColumn, iconSize: CGFloat) -> some View {
+        let isSelected = column.windows.contains(where: { $0.key == viewModel.selectedKey })
+        return VStack(spacing: 6) {
+            appIconView(column.appIcon, size: iconSize)
+                .scaleEffect(isSelected ? 1.16 : 1.0)
+            if column.windows.count > 1 {
+                Text("\(column.windows.count)")
+                    .font(.system(size: 9, weight: .medium))
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .padding(8)
+        .frame(minWidth: iconSize + 16)
+        .background(
+            RoundedRectangle(cornerRadius: 11, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.2) : Color.primary.opacity(0.04))
+                .overlay(
+                    RoundedRectangle(cornerRadius: 11, style: .continuous)
+                        .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                )
+        )
+        .opacity(column.windows.first?.isHidden == true ? 0.6 : 1.0)
+        .contentShape(Rectangle())
+        .accessibilityLabel("\(column.appName), \(column.windows.count) windows")
+        .onHover { hovering in
+            guard hovering else { return }
+            if let first = column.windows.first {
+                viewModel.selectByHover(first.key)
+            }
+        }
+        .onTapGesture {
+            if let first = column.windows.first {
+                onCommitWindow(first)
+            }
+        }
+    }
+
+    // MARK: - Compact Titles List (B03)
+
+    private var titlesLayout: some View {
+        let entries = viewModel.titleEntries
+        let rowHeight: CGFloat = 30 * scale
+        let idealHeight = CGFloat(entries.count) * rowHeight + 8
+        let maxInnerHeight = max(rowHeight, maxPanelHeight - panelPadding * 2)
+        let needsScroll = idealHeight > maxInnerHeight
+
+        return ScrollViewReader { proxy in
+            ScrollView(.vertical, showsIndicators: needsScroll) {
+                VStack(spacing: 2) {
+                    ForEach(entries) { item in
+                        titleRow(item, rowHeight: rowHeight)
+                            .id(item.key)
+                    }
+                }
+                .padding(2)
+            }
+            .frame(
+                width: min(maxPanelWidth - panelPadding * 2, 460 * scale),
+                height: min(idealHeight, maxInnerHeight)
+            )
+            .onChange(of: viewModel.selectedKey) { _, newKey in
+                if let newKey {
+                    withAnimation(.easeOut(duration: 0.08)) {
+                        proxy.scrollTo(newKey, anchor: .center)
+                    }
+                }
+            }
+        }
+    }
+
+    private func titleRow(_ item: WindowItem, rowHeight: CGFloat) -> some View {
+        let isSelected = viewModel.selectedKey == item.key
+        return HStack(spacing: 8) {
+            appIconView(item.appIcon, size: 16 * scale)
+                .frame(width: 20 * scale, alignment: .leading)
+            Text(displayText(item))
+                .font(.system(size: 12 * scale, weight: isSelected ? .semibold : .regular))
+                .lineLimit(1)
+                .truncationMode(.tail)
+                .foregroundStyle(.primary)
+            Spacer(minLength: 0)
+            stateIndicators(item)
+        }
+        .frame(height: rowHeight)
+        .padding(.horizontal, 8)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(isSelected ? Color.accentColor.opacity(0.28) : Color.clear)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 7, style: .continuous)
+                        .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
+                )
+        )
+        .opacity(item.isMinimized || item.isHidden ? 0.55 : 1.0)
+        .contentShape(Rectangle())
+        .accessibilityLabel(displayText(item))
+        .help(item.title)
+        .onHover { hovering in
+            if hovering {
+                viewModel.selectByHover(item.key)
+            }
+        }
+        .onTapGesture {
+            onCommitWindow(item)
+        }
+    }
+
 
     private var emptyState: some View {
         Text("No open windows")
@@ -91,15 +282,20 @@ struct SwitcherView: View {
         let isSelected = viewModel.selectedKey == item.key
         return VStack(spacing: 8) {
             appIconView(item.appIcon, size: 40 * scale)
-            Text(item.title)
-                .font(.system(size: 12 * scale, weight: isSelected ? .semibold : .regular))
-                .lineLimit(2)
-                .multilineTextAlignment(.center)
-                .foregroundStyle(.primary)
-            Text(item.appName)
-                .font(.system(size: 10 * scale))
-                .lineLimit(1)
-                .foregroundStyle(.secondary)
+            if viewModel.titleDisplay != .appName {
+                Text(displayText(item))
+                    .font(.system(size: 12 * scale, weight: isSelected ? .semibold : .regular))
+                    .lineLimit(2)
+                    .multilineTextAlignment(.center)
+                    .foregroundStyle(.primary)
+            }
+            if viewModel.titleDisplay != .windowTitle {
+                Text(item.appName)
+                    .font(.system(size: 10 * scale))
+                    .lineLimit(1)
+                    .foregroundStyle(.secondary)
+            }
+            stateIndicators(item)
         }
         .padding(.horizontal, 8)
         .padding(.vertical, 8)
@@ -112,8 +308,10 @@ struct SwitcherView: View {
                         .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
                 )
         )
-        .opacity(item.isMinimized ? 0.55 : 1.0)
+        .opacity(item.isMinimized || item.isHidden ? 0.55 : 1.0)
         .contentShape(Rectangle())
+        .accessibilityLabel(displayText(item))
+        .help(item.title)
         .onHover { hovering in
             if hovering {
                 viewModel.selectByHover(item.key)
@@ -260,11 +458,7 @@ struct SwitcherView: View {
                 .truncationMode(.tail)
                 .foregroundStyle(.primary)
             Spacer(minLength: 0)
-            if item.isMinimized {
-                Image(systemName: "minus.circle")
-                    .font(.system(size: 10))
-                    .foregroundStyle(.secondary)
-            }
+            stateIndicators(item)
         }
         .frame(height: rowHeight)
         .padding(.horizontal, 8)
@@ -276,8 +470,9 @@ struct SwitcherView: View {
                         .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
                 )
         )
-        .opacity(item.isMinimized ? 0.55 : 1.0)
+        .opacity(item.isMinimized || item.isHidden ? 0.55 : 1.0)
         .contentShape(Rectangle())
+        .help(item.title)
         .onHover { hovering in
             if hovering {
                 viewModel.selectByHover(item.key)
