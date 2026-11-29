@@ -1,0 +1,325 @@
+import AppKit
+import ApplicationServices
+import CoreGraphics
+import Foundation
+
+/// Unique identifier for a tracked window across refreshes.
+struct WindowKey: Hashable {
+    let pid: pid_t
+    let windowID: CGWindowID
+}
+
+/// Snapshot of a single open or minimized window.
+struct WindowItem: Identifiable {
+    let key: WindowKey
+    let pid: pid_t
+    let appName: String
+    let bundleIdentifier: String?
+    let launchDate: Date?
+    let appIcon: NSImage?
+    let title: String
+    let windowID: CGWindowID
+    let displayID: CGDirectDisplayID
+    let isMinimized: Bool
+    var mruRank: Int
+    let axElement: AXUIElement?
+
+    var id: WindowKey { key }
+
+    init(
+        key: WindowKey,
+        pid: pid_t,
+        appName: String,
+        bundleIdentifier: String?,
+        launchDate: Date? = nil,
+        appIcon: NSImage?,
+        title: String,
+        windowID: CGWindowID,
+        displayID: CGDirectDisplayID,
+        isMinimized: Bool,
+        mruRank: Int,
+        axElement: AXUIElement?
+    ) {
+        self.key = key
+        self.pid = pid
+        self.appName = appName
+        self.bundleIdentifier = bundleIdentifier
+        self.launchDate = launchDate
+        self.appIcon = appIcon
+        self.title = title
+        self.windowID = windowID
+        self.displayID = displayID
+        self.isMinimized = isMinimized
+        self.mruRank = mruRank
+        self.axElement = axElement
+    }
+}
+
+/// A column of windows belonging to a single application in grouped mode.
+struct AppColumn: Identifiable {
+    let pid: pid_t
+    let appName: String
+    let bundleIdentifier: String?
+    let launchDate: Date?
+    let appIcon: NSImage?
+    let windows: [WindowItem]
+    let mruRank: Int
+
+    var id: pid_t { pid }
+}
+
+/// Pure filtering helpers for ignore list and display scope.
+enum WindowFilter {
+    static func filter(
+        _ windows: [WindowItem],
+        ignoredBundleIdentifiers: [String],
+        scope: DisplayScope = .allDisplays,
+        activeDisplayID: CGDirectDisplayID? = nil
+    ) -> [WindowItem] {
+        let ignoredSet = Set(ignoredBundleIdentifiers)
+        return windows.filter { item in
+            if let bid = item.bundleIdentifier, ignoredSet.contains(bid) {
+                return false
+            }
+            if scope == .activeDisplay, let activeDisplayID, item.displayID != activeDisplayID {
+                return false
+            }
+            return true
+        }
+    }
+}
+
+/// Pure sorting helpers for both grouped columns and flat window lists.
+enum WindowSorter {
+    static func columns(from windows: [WindowItem], sortOrder: AppSortOrder = .lastUsed) -> [AppColumn] {
+        var grouped: [pid_t: [WindowItem]] = [:]
+        for win in windows.sorted(by: { $0.mruRank < $1.mruRank }) {
+            grouped[win.pid, default: []].append(win)
+        }
+
+        let cols: [AppColumn] = grouped.values.compactMap { appWindows in
+            guard let first = appWindows.first else { return nil }
+            return AppColumn(
+                pid: first.pid,
+                appName: first.appName,
+                bundleIdentifier: first.bundleIdentifier,
+                launchDate: first.launchDate,
+                appIcon: first.appIcon,
+                windows: appWindows, // Always ordered by last used inside a stack
+                mruRank: first.mruRank
+            )
+        }
+
+        return cols.sorted { lhs, rhs in
+            compareApps(
+                lhsName: lhs.appName,
+                lhsLaunch: lhs.launchDate,
+                lhsMRU: lhs.mruRank,
+                rhsName: rhs.appName,
+                rhsLaunch: rhs.launchDate,
+                rhsMRU: rhs.mruRank,
+                sortOrder: sortOrder
+            )
+        }
+    }
+
+    static func flatWindows(from windows: [WindowItem], sortOrder: AppSortOrder = .lastUsed) -> [WindowItem] {
+        switch sortOrder {
+        case .lastUsed:
+            return windows.sorted { $0.mruRank < $1.mruRank }
+        case .launchOrderNewestFirst, .launchOrderOldestFirst, .appNameAscending, .appNameDescending:
+            return windows.sorted { lhs, rhs in
+                compareApps(
+                    lhsName: lhs.appName,
+                    lhsLaunch: lhs.launchDate,
+                    lhsMRU: lhs.mruRank,
+                    rhsName: rhs.appName,
+                    rhsLaunch: rhs.launchDate,
+                    rhsMRU: rhs.mruRank,
+                    sortOrder: sortOrder
+                )
+            }
+        }
+    }
+
+    private static func compareApps(
+        lhsName: String,
+        lhsLaunch: Date?,
+        lhsMRU: Int,
+        rhsName: String,
+        rhsLaunch: Date?,
+        rhsMRU: Int,
+        sortOrder: AppSortOrder
+    ) -> Bool {
+        switch sortOrder {
+        case .lastUsed:
+            return lhsMRU < rhsMRU
+
+        case .launchOrderNewestFirst:
+            let lDate = lhsLaunch ?? .distantPast
+            let rDate = rhsLaunch ?? .distantPast
+            if lDate != rDate { return lDate > rDate }
+            return lhsMRU < rhsMRU
+
+        case .launchOrderOldestFirst:
+            let lDate = lhsLaunch ?? .distantFuture
+            let rDate = rhsLaunch ?? .distantFuture
+            if lDate != rDate { return lDate < rDate }
+            return lhsMRU < rhsMRU
+
+        case .appNameAscending:
+            let cmp = lhsName.localizedCaseInsensitiveCompare(rhsName)
+            if cmp != .orderedSame { return cmp == .orderedAscending }
+            return lhsMRU < rhsMRU
+
+        case .appNameDescending:
+            let cmp = lhsName.localizedCaseInsensitiveCompare(rhsName)
+            if cmp != .orderedSame { return cmp == .orderedDescending }
+            return lhsMRU < rhsMRU
+        }
+    }
+}
+
+/// Shared layout geometry for wrapping tiles/columns into rows without clipping.
+enum SwitcherLayoutGeometry {
+    static let screenMargin: CGFloat = 24
+    static let panelPadding: CGFloat = 14
+    static let flatTileWidth: CGFloat = 156
+    static let flatSpacing: CGFloat = 10
+    static let groupedColumnWidth: CGFloat = 220
+    static let groupedSpacing: CGFloat = 12
+
+    static func itemsPerRow(maxPanelWidth: CGFloat, itemWidth: CGFloat, spacing: CGFloat) -> Int {
+        let contentWidth = max(itemWidth, maxPanelWidth - (panelPadding * 2) - 4)
+        let count = Int(floor((contentWidth + spacing) / (itemWidth + spacing)))
+        return max(1, count)
+    }
+
+    static func flatItemsPerRow(maxPanelWidth: CGFloat, scale: CGFloat = 1) -> Int {
+        itemsPerRow(maxPanelWidth: maxPanelWidth, itemWidth: flatTileWidth * scale, spacing: flatSpacing * scale)
+    }
+
+    static func groupedColumnsPerRow(maxPanelWidth: CGFloat, scale: CGFloat = 1) -> Int {
+        itemsPerRow(maxPanelWidth: maxPanelWidth, itemWidth: groupedColumnWidth * scale, spacing: groupedSpacing * scale)
+    }
+
+    static func chunk<T>(_ items: [T], perRow: Int) -> [[T]] {
+        let size = max(1, perRow)
+        guard !items.isEmpty else { return [] }
+        var rows: [[T]] = []
+        var index = 0
+        while index < items.count {
+            let end = min(index + size, items.count)
+            rows.append(Array(items[index..<end]))
+            index = end
+        }
+        return rows
+    }
+}
+
+/// Pure navigation & selection logic for both flat (wrapped grid) and grouped (wrapped columns) modes.
+struct SwitcherNavigation {
+    static func columns(from windows: [WindowItem], sortOrder: AppSortOrder = .lastUsed) -> [AppColumn] {
+        WindowSorter.columns(from: windows, sortOrder: sortOrder)
+    }
+
+    /// Initial selection when opening the panel with a shortcut.
+    /// Current window is index 0 in MRU, so the first press selects index 1 if available.
+    static func initialSelection(
+        windows: [WindowItem],
+        groupByApp: Bool,
+        sortOrder: AppSortOrder = .lastUsed
+    ) -> WindowKey? {
+        guard !windows.isEmpty else { return nil }
+        if groupByApp {
+            let cols = columns(from: windows, sortOrder: sortOrder)
+            if cols.count >= 2 {
+                return cols[1].windows.first?.key
+            }
+            if let firstCol = cols.first, firstCol.windows.count >= 2 {
+                return firstCol.windows[1].key
+            }
+            return cols.first?.windows.first?.key
+        } else {
+            let ordered = WindowSorter.flatWindows(from: windows, sortOrder: sortOrder)
+            return ordered.count >= 2 ? ordered[1].key : ordered[0].key
+        }
+    }
+
+    /// Moves selection in reading order (left to right, then next row; wrapping at ends).
+    static func moveHorizontal(
+        current: WindowKey?,
+        windows: [WindowItem],
+        groupByApp: Bool,
+        forward: Bool,
+        sortOrder: AppSortOrder = .lastUsed
+    ) -> WindowKey? {
+        guard !windows.isEmpty else { return nil }
+
+        if groupByApp {
+            let cols = columns(from: windows, sortOrder: sortOrder)
+            guard !cols.isEmpty else { return nil }
+            let currentColIdx = cols.firstIndex { col in
+                col.windows.contains(where: { $0.key == current })
+            } ?? 0
+            let delta = forward ? 1 : -1
+            let nextIdx = (currentColIdx + delta + cols.count) % cols.count
+            return cols[nextIdx].windows.first?.key
+        } else {
+            let ordered = WindowSorter.flatWindows(from: windows, sortOrder: sortOrder)
+            let currentIdx = ordered.firstIndex(where: { $0.key == current }) ?? 0
+            let delta = forward ? 1 : -1
+            let nextIdx = (currentIdx + delta + ordered.count) % ordered.count
+            return ordered[nextIdx].key
+        }
+    }
+
+    /// Moves selection vertically:
+    /// - In grouped mode: within the current column's window stack.
+    /// - In flat mode: between wrapped rows (maintaining column index where possible).
+    static func moveVertical(
+        current: WindowKey?,
+        windows: [WindowItem],
+        groupByApp: Bool,
+        down: Bool,
+        sortOrder: AppSortOrder = .lastUsed,
+        flatItemsPerRow: Int = 1
+    ) -> WindowKey? {
+        guard !windows.isEmpty else { return nil }
+
+        if groupByApp {
+            let cols = columns(from: windows, sortOrder: sortOrder)
+            guard !cols.isEmpty else { return nil }
+
+            let colIdx = cols.firstIndex { col in
+                col.windows.contains(where: { $0.key == current })
+            } ?? 0
+            let col = cols[colIdx]
+            guard !col.windows.isEmpty else { return nil }
+
+            let rowIdx = col.windows.firstIndex(where: { $0.key == current }) ?? 0
+            let delta = down ? 1 : -1
+            let nextRow = (rowIdx + delta + col.windows.count) % col.windows.count
+            return col.windows[nextRow].key
+        } else {
+            let ordered = WindowSorter.flatWindows(from: windows, sortOrder: sortOrder)
+            let rows = SwitcherLayoutGeometry.chunk(ordered, perRow: flatItemsPerRow)
+            guard !rows.isEmpty else { return nil }
+
+            let currentIdx = ordered.firstIndex(where: { $0.key == current }) ?? 0
+            let perRow = max(1, flatItemsPerRow)
+            let currentRow = currentIdx / perRow
+            let currentCol = currentIdx % perRow
+
+            let targetRow: Int
+            if down {
+                targetRow = (currentRow + 1) % rows.count
+            } else {
+                targetRow = (currentRow - 1 + rows.count) % rows.count
+            }
+            let targetRowItems = rows[targetRow]
+            let clampedCol = min(currentCol, targetRowItems.count - 1)
+            return targetRowItems[clampedCol].key
+        }
+    }
+}

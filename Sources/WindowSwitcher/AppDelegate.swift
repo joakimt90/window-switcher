@@ -1,0 +1,290 @@
+import AppKit
+import ApplicationServices
+import Combine
+import Foundation
+
+@main
+@MainActor
+final class AppDelegate: NSObject, NSApplicationDelegate {
+    private var statusItem: NSStatusItem!
+    private var permissionMenuItem: NSMenuItem!
+    private var grantPermissionMenuItem: NSMenuItem!
+
+    private let settingsStore = SettingsStore()
+    private let windowStore = WindowStore()
+    private let hotkeyManager = HotkeyManager()
+    private let gestureManager = TrackpadGestureManager()
+    private let viewModel = SwitcherViewModel()
+    private lazy var panelController = SwitcherPanelController(
+        viewModel: viewModel,
+        onCommit: { [weak self] item in
+            self?.commitSelection(item)
+        },
+        onOutsideClick: { [weak self] in
+            self?.cancelSwitcher()
+        }
+    )
+    private let permissionsController = PermissionsWindowController()
+    private lazy var settingsWindowController = SettingsWindowController(
+        settingsStore: settingsStore,
+        onRecordingChanged: { [weak self] isRecording in
+            self?.hotkeyManager.isRecordingShortcut = isRecording
+        }
+    )
+
+    private var cancellables: Set<AnyCancellable> = []
+    private var permissionPollTimer: Timer?
+
+    static func main() {
+        let app = NSApplication.shared
+        let delegate = AppDelegate()
+        app.delegate = delegate
+        app.run()
+    }
+
+    func applicationDidFinishLaunching(_ notification: Notification) {
+        NSApp.setActivationPolicy(.accessory)
+
+        setupMainMenu()
+        setupMenuBar()
+        wireCallbacks()
+        observeSettings()
+
+        hotkeyManager.updateBindings(settingsStore.settings.activeShortcuts)
+
+        permissionsController.onPermissionGranted = { [weak self] in
+            self?.activatePrivilegedSubsystems()
+        }
+
+        if AXIsProcessTrusted() {
+            activatePrivilegedSubsystems()
+        } else {
+            updatePermissionUI(granted: false)
+            permissionsController.show()
+            startBackgroundPermissionCheck()
+        }
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        hotkeyManager.stop()
+        gestureManager.stop()
+        permissionPollTimer?.invalidate()
+    }
+
+    // MARK: - Setup
+
+    private func setupMainMenu() {
+        let mainMenu = NSMenu()
+
+        let appMenuItem = NSMenuItem()
+        let appMenu = NSMenu()
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        settingsItem.target = self
+        appMenu.addItem(settingsItem)
+        appMenu.addItem(.separator())
+        let quitItem = NSMenuItem(title: "Quit WindowSwitcher", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        appMenu.addItem(quitItem)
+        appMenuItem.submenu = appMenu
+        mainMenu.addItem(appMenuItem)
+
+        let windowMenuItem = NSMenuItem()
+        let windowMenu = NSMenu(title: "Window")
+        windowMenu.addItem(NSMenuItem(title: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w"))
+        windowMenuItem.submenu = windowMenu
+        mainMenu.addItem(windowMenuItem)
+
+        NSApp.mainMenu = mainMenu
+    }
+
+    private func setupMenuBar() {
+        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.variableLength)
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: "macwindow.on.rectangle", accessibilityDescription: "WindowSwitcher")
+        }
+
+        let menu = NSMenu()
+        let permissionName = WindowControlPermission.settingsPaneName()
+        permissionMenuItem = NSMenuItem(title: "\(permissionName): Checking…", action: nil, keyEquivalent: "")
+        permissionMenuItem.isEnabled = false
+        menu.addItem(permissionMenuItem)
+
+        grantPermissionMenuItem = NSMenuItem(title: "Set Up Window Control…", action: #selector(openPermissionsOnboarding), keyEquivalent: "")
+        grantPermissionMenuItem.target = self
+        menu.addItem(grantPermissionMenuItem)
+
+        menu.addItem(.separator())
+
+        let settingsItem = NSMenuItem(title: "Settings…", action: #selector(openSettingsWindow), keyEquivalent: ",")
+        settingsItem.target = self
+        menu.addItem(settingsItem)
+
+        menu.addItem(.separator())
+
+        let quitItem = NSMenuItem(title: "Quit WindowSwitcher", action: #selector(quitApp), keyEquivalent: "q")
+        quitItem.target = self
+        menu.addItem(quitItem)
+
+        statusItem.menu = menu
+    }
+
+    private func wireCallbacks() {
+        gestureManager.onSwipe = { [weak self] direction in
+            self?.handleShortcutTrigger(backward: direction == .down)
+        }
+        hotkeyManager.onActivateOrCycle = { [weak self] backward in
+            self?.handleShortcutTrigger(backward: backward)
+        }
+        hotkeyManager.onNavigate = { [weak self] direction in
+            self?.viewModel.navigate(direction)
+        }
+        hotkeyManager.onModifiersReleased = { [weak self] in
+            guard let self else { return }
+            if self.settingsStore.settings.modifierReleaseBehavior == .switchToSelected {
+                self.commitCurrentSelection()
+            }
+        }
+        hotkeyManager.onConfirm = { [weak self] in
+            self?.commitCurrentSelection()
+        }
+        hotkeyManager.onCancel = { [weak self] in
+            self?.cancelSwitcher()
+        }
+    }
+
+    private func observeSettings() {
+        settingsStore.$settings
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] newSettings in
+                guard let self else { return }
+                self.hotkeyManager.updateBindings(newSettings.activeShortcuts)
+                self.updateGestureCapture(for: newSettings)
+                self.viewModel.applySettings(newSettings)
+                let currentScreen = self.windowStore.activeDisplayScreen()
+                let availableWidth = max(260, (currentScreen?.visibleFrame.width ?? 1200) - SwitcherLayoutGeometry.screenMargin * 2)
+                self.viewModel.updateLayoutBounds(maxPanelWidth: availableWidth)
+                if self.panelController.isVisible {
+                    let windows = self.windowStore.fetchWindows(
+                        includeMinimized: newSettings.showMinimized,
+                        ignoredBundleIdentifiers: newSettings.ignoredBundleIdentifiers,
+                        scope: newSettings.displayScope
+                    )
+                    self.viewModel.windows = windows
+                    self.panelController.relayoutIfVisible(on: self.windowStore.activeDisplayScreen(), appearance: newSettings.appearance)
+                }
+            }
+            .store(in: &cancellables)
+    }
+
+    private func activatePrivilegedSubsystems() {
+        permissionPollTimer?.invalidate()
+        permissionPollTimer = nil
+
+        windowStore.startTracking()
+        // Report permission state from the actual event tap. AXIsProcessTrusted()
+        // can lag behind an effective grant on macOS 27.x, while CGEventTap creation
+        // reflects readiness immediately, so the alive tap is the ground truth.
+        hotkeyManager.start()
+        updateGestureCapture(for: settingsStore.settings)
+        updatePermissionUI(granted: hotkeyManager.isRunning)
+    }
+
+    private func updateGestureCapture(for settings: SwitcherSettings) {
+        gestureManager.fingerCount = settings.trackpadGesture.fingerCount
+        if settings.trackpadGesture == .disabled {
+            gestureManager.stop()
+            settingsStore.gestureUnavailable = false
+        } else if AXIsProcessTrusted() {
+            settingsStore.gestureUnavailable = !gestureManager.start()
+        }
+    }
+
+    private func startBackgroundPermissionCheck() {
+        permissionPollTimer?.invalidate()
+        permissionPollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                // Attempt tap creation directly instead of trusting a possibly-stale
+                // AXIsProcessTrusted() read: tapCreate returns nil until the grant is
+                // effective, so a successful start is the authoritative enablement
+                // signal and the tap self-heals the moment a grant lands.
+                if self.hotkeyManager.start() {
+                    self.permissionsController.close()
+                    self.activatePrivilegedSubsystems()
+                }
+            }
+        }
+    }
+
+    private func updatePermissionUI(granted: Bool) {
+        let permissionName = WindowControlPermission.settingsPaneName()
+        if granted {
+            permissionMenuItem.title = "\(permissionName): Granted"
+            grantPermissionMenuItem.isHidden = true
+        } else {
+            permissionMenuItem.title = "\(permissionName): Missing"
+            grantPermissionMenuItem.isHidden = false
+        }
+    }
+
+    // MARK: - Switcher Lifecycle
+
+    private func handleShortcutTrigger(backward: Bool) {
+        if !panelController.isVisible {
+            let settings = settingsStore.settings
+            let windows = windowStore.fetchWindows(
+                includeMinimized: settings.showMinimized,
+                ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
+                scope: settings.displayScope
+            )
+            guard !windows.isEmpty else { return }
+
+            let screen = windowStore.activeDisplayScreen()
+            let maxWidth = max(260, (screen?.visibleFrame.width ?? 1200) - SwitcherLayoutGeometry.screenMargin * 2)
+            viewModel.load(windows: windows, settings: settings, backward: backward)
+            viewModel.updateLayoutBounds(maxPanelWidth: maxWidth)
+            hotkeyManager.isSwitcherActive = true
+            panelController.show(on: screen, appearance: settings.appearance)
+        } else {
+            viewModel.navigate(backward ? .tabBackward : .tabForward)
+        }
+    }
+
+    private func commitCurrentSelection() {
+        let selected = viewModel.selectedWindow
+        closeSwitcher()
+        if let selected {
+            Focuser.focus(selected)
+            windowStore.recordFocus(for: selected.key)
+        }
+    }
+
+    private func commitSelection(_ item: WindowItem) {
+        closeSwitcher()
+        Focuser.focus(item)
+        windowStore.recordFocus(for: item.key)
+    }
+
+    private func cancelSwitcher() {
+        closeSwitcher()
+    }
+
+    private func closeSwitcher() {
+        hotkeyManager.isSwitcherActive = false
+        panelController.hide()
+    }
+
+    // MARK: - Menu Actions
+
+    @objc private func openPermissionsOnboarding() {
+        permissionsController.show()
+    }
+
+    @objc private func openSettingsWindow() {
+        settingsWindowController.show()
+    }
+
+    @objc private func quitApp() {
+        NSApp.terminate(nil)
+    }
+}

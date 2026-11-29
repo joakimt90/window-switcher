@@ -1,0 +1,109 @@
+# WindowSwitcher completion register
+
+Baseline recorded 29 November 2026. Priorities and requirement IDs follow the completion programme. Source and automated evidence can establish implementation. Runtime verification needs the exact candidate and applicable desktop or hardware checks.
+
+## Entry gate
+
+- **Release signature PASS.** The candidate at `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/dist/WindowSwitcher.app` passed strict ad-hoc signature verification. Executable SHA-256 `ad9a17b859c4f568f8ee6fb88aa2e32341630fc753fceb2b72f35b274d8628e5`. All 15 current Swift tests passed.
+- **Installed baseline.** `/Applications/HOMEDEV/WindowSwitcher.app` executable SHA-256 `412df1ae1a76ed42b06108ebd2dfa947e795d0450d7d46b42a4e9ce18ee85817`. User previously confirmed background swipe and revised grouped headers on this build.
+- **RP1 live acceptance open.** User reported adding the candidate to Device Control and Data Access. With the candidate alone, confirm physical ⌘Tab intercepts the native switcher, cycles forward and backward, confirms on modifier release when configured, cancels, and releases input. Check native fallback with the slot disabled, both saved slots, both gestures and both layouts. Saved test setup was ⌘Tab, slot 2 empty, three fingers, grouped, Keep panel open.
+- **Appearance Release candidate built.** Small/Medium/Large and System/Light/Dark are saved through SettingsStore. Medium keeps the original dimensions. The switcher panel receives the theme; Settings keeps the macOS theme. Seventeen Swift tests pass, including persistence, invalid-value fallback and size-dependent wrapping. The arm64 Release bundle passed strict ad-hoc signature verification. Native visual checks of all sizes/themes and physical RP1 input remain open. The owner directed feature work to continue with physical keyboard acceptance open.
+
+## Source map
+
+- **Discovery** — `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/WindowStore.swift` and `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/Models.swift`.
+- **Activation** — `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/Focuser.swift`.
+- **Session** — `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/AppDelegate.swift`, `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/HotkeyManager.swift` and `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/TrackpadGestureManager.swift`.
+- **Panel** — `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SwitcherView.swift`, `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SwitcherViewModel.swift` and `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SwitcherPanel.swift`.
+- **Settings** — `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SettingsStore.swift` and `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SettingsWindow.swift`.
+- **Tests and historical evidence** — `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Tests/WindowSwitcherTests/WindowSwitcherTests.swift` and `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/BUILD_NOTES.md`.
+
+## A · Coverage and reliability
+
+| ID | Priority | Status | Evidence and required acceptance |
+| --- | --- | --- | --- |
+| A01 | P0 | IMPLEMENTED, UNVERIFIED | Discovery emits individual window keys and Activation focuses the selected element. Select each of two windows from one app. |
+| A02 | P0 | IMPLEMENTED, UNVERIFIED | Discovery observes focus and ranks results by recent use. Quick switch back to the last eligible window, including within one app. |
+| A03 | P0 | IMPLEMENTED, UNVERIFIED | Discovery includes minimized windows when enabled and Activation clears minimized before raising. Verify restore and focus. |
+| A04 | P0 | PARTIAL | Discovery has no hidden state and Activation relies on app activation. Verify discovery, unhide and exact window focus separately. |
+| A05 | P0 | BLOCKED | Documented current Space limit. Prove discovery and exact focus across two Spaces using approved APIs, or record the resulting platform limit for owner decision. |
+| A06 | P0 | IMPLEMENTED, UNVERIFIED | Discovery maps bounds to display and has an all-display scope. Verify focus both ways on two connected displays. |
+| A07 | P0 | PARTIAL | Discovery has generic window enumeration and eligibility, with no full-screen handling established. Test entry, switch and exit across full-screen Spaces. |
+| A08 | P1 | MISSING | Discovery skips apps without eligible windows. Verify distinct app entry and app-only activation. |
+| A09 | P2 | MISSING | No individual tab model in Discovery. Establish supported apps and verify each tab can be targeted if approved. |
+| A10 | P0 | PARTIAL | Session loads a snapshot and Discovery prunes recent keys on refresh. Close/open a selected window mid-session and verify safe fallback and valid selection. |
+
+## B · Presentation
+
+| ID | Priority | Status | Evidence and required acceptance |
+| --- | --- | --- | --- |
+| B01 | P0 | IMPLEMENTED, UNVERIFIED | Panel implements grouped headers, wrapping and scrolling. Older installed build passed header check. Repeat keyboard and pointer checks with crowded groups on candidate. |
+| B02 | P0 | MISSING | Panel has grouped and flat window grids. Verify one icon per eligible app, activation of its most recent window, and native fallback when ⌘Tab is unclaimed. |
+| B03 | P1 | MISSING | Flat grid is the nearest Panel layout. Verify compact title list, truncation, scrolling and focus. |
+| B04 | P1 | BLOCKED | Thumbnails depend on E01 and owner permission approval. Verify adaptive grid, aspect ratio and fallback. |
+| B05 | P1 | BLOCKED | Auto requires base Appearance sizing. Verify panel stays within the usable display at low and high window counts. |
+| B06 | P1 | PARTIAL | Discovery models minimized state. Verify truthful minimized/hidden/full-screen indicators and omit unknown Space numbers. |
+| B07 | P1 | PARTIAL | Panel and Discovery choose active display with fallback. Verify explicit active, pointer and primary placement on two displays. |
+| B08 | P1 | PARTIAL | Panel shows titles and app names by layout. Verify title options and full text access after truncation. |
+| B09 | P2 | MISSING | Additional styling and animation controls not established in Panel. Verify each separately if approved. |
+
+## C · Profiles and input
+
+| ID | Priority | Status | Evidence and required acceptance |
+| --- | --- | --- | --- |
+| C01 | P0 | IMPLEMENTED, UNVERIFIED | Settings has two slots and selectable three/four finger swipes. Verify both saved slots and both gesture choices on candidate with Settings closed. |
+| C02 | P1 | MISSING | Settings stores global choices and slots. Verify migration preserves bindings, gesture and behavior, and overrides stay within their own sessions. |
+| C03 | P1 | MISSING | Settings renders two fixed slots. Verify add/remove and persistence up to nine, and reject enabled binding conflicts. |
+| C04 | P0 | MISSING | Discovery filters apps by exclusions and screens. Verify all/current/other app scope with distinct profiles. |
+| C05 | P0 | BLOCKED | Shares A05 Discovery dependency. Verify truthful current/all Space behavior after feasibility is established. |
+| C06 | P1 | PARTIAL | Global all/active display filter is tested. Verify per-profile scope and live multi-display results. |
+| C07 | P1 | PARTIAL | Settings exposes one minimized toggle. Verify each supported state and ordering option per profile. |
+| C08 | P0 | VERIFIED | Settings persistence and Discovery exclusion pass `testIgnoreListFilteringAndPersistence`. Retain this check through profile migration. |
+| C09 | P1 | MISSING | Existing list excludes results. Verify foreground trigger suppression and native input in a VM or remote session. |
+| C10 | P0 | IMPLEMENTED, UNVERIFIED | RP1 routing tests pass. Verify physical forward/reverse cycling, release commit and Escape. |
+| C11 | P0 | IMPLEMENTED, UNVERIFIED | Tests cover grouped/flat navigation and wrapping. Panel has pointer selection. Verify arrows, Return and click across wrapped rows. |
+| C12 | P1 | PARTIAL | Keep panel open exists as global Settings preference. Verify explicit activation/cancel and per-profile behavior after C02. |
+| C13 | P1 | PARTIAL | Panel implements hover selection. Verify enabling/disabling and click behavior under both choices. |
+| C14 | P2 | MISSING | No Vim, cursor-follow-focus or haptic settings established. Test each if approved. |
+
+## D · Actions and search
+
+| ID | Priority | Status | Evidence and required acceptance |
+| --- | --- | --- | --- |
+| D01 | P1 | MISSING | Activation currently focuses. Verify closing the exact window, selection recovery and unsaved-document dialogs. |
+| D02 | P1 | PARTIAL | Activation restores a minimized window when focusing it. Verify explicit minimize and restore without targeting the wrong window. |
+| D03 | P1 | MISSING | No full-screen action in Activation. Verify enter/exit and disabled unsupported actions. |
+| D04 | P1 | MISSING | Session can quit WindowSwitcher itself. Verify normal quit of the selected app with its save dialog intact. |
+| D05 | P1 | MISSING | No explicit hide/unhide action in Activation. Verify selected app targeting and selection recovery. |
+| D06 | P1 | MISSING | Panel lacks search entry and text mode. Verify local title/app search, empty results, navigation, Escape and no action firing during typing. |
+
+## E · Previews
+
+| ID | Priority | Status | Evidence and required acceptance |
+| --- | --- | --- | --- |
+| E01 | P1 | BLOCKED | Owner approval is required for capture work. Shares one implementation with B04. Verify grant, denial, stale requests and icon/title fallback. |
+| E02 | P1 | BLOCKED | Shares E01 permission dependency. Verify selected preview without activation, placeholder behavior and responsiveness. |
+| E03 | P2 | BLOCKED | Requires owner approval for capture and optional background work. If approved, verify memory and refresh bounds and idle shutdown. |
+
+## F · Utility and release quality
+
+| ID | Priority | Status | Evidence and required acceptance |
+| --- | --- | --- | --- |
+| F01 | P0 | IMPLEMENTED, UNVERIFIED | Settings uses `SMAppService.mainApp`. Verify on/off registration and login behavior on installed Release. |
+| F02 | P0 | PARTIAL | Session menu includes status, settings, permission setup and quit. Add and verify pause/resume with native input restored while paused. |
+| F03 | P0 | PARTIAL | Session labels tap availability as permission granted while Discovery separately checks AX trust. Verify independently reported tap, accessibility and gesture readiness. |
+| F04 | P1 | PARTIAL | Some controls and the status icon have labels. Verify VoiceOver order, names, announcements and keyboard-only operation. |
+| F05 | P1 | MISSING | No explicit Reduce Motion/Transparency adaptation established in Panel. Verify with each macOS setting enabled. |
+| F06 | P0 | PARTIAL | Session permission retry timer and background gesture stream exist. Measure idle/active CPU and RSS, listener count and wake recovery. |
+| F07 | P0 | VERIFIED | Package targets are local. Source architecture has no account, licensing service or network dependency. Include offline switching in final desktop trial. |
+| F08 | P1 | MISSING | Settings has defaults and migration, without a confirmation/reset flow. Verify cancel, default restoration and relaunch persistence. |
+| F09 | P1 | PARTIAL | Session has permission status and gesture availability. Verify usable local diagnostics across keyboard, gesture, discovery and any enabled capture. |
+| F10 | P1 | MISSING | Package exposes only WindowSwitcher. Verify JSON list, focus by validated live-session identity, stale IDs, error exits and reuse of Discovery/Activation. |
+| F11 | P2 | MISSING | Additional locales and platforms are outside the current target. Verify any approved locale/platform independently. |
+
+## Handoff order
+
+1. **Accept Appearance.** Verify both layouts with sparse and crowded windows at every size and theme. Confirm panel bounds, text, selected-row visibility, Settings theme isolation and relaunch persistence. Record physical RP1 input separately on the Release checklist.
+2. **Coverage.** Use Batch A to verify existing discovery/focus and repair confirmed defects. Handle A05/C05 together, with a feasibility result and owner decision if the approved API boundary prevents required Space coverage.
+3. **Presentation, Profiles, Actions.** Deliver B excluding capture, then C, then D. Keep one engine, preserve current bindings on migration and verify each batch separately. Keep search input separate from action bindings.
+4. **Previews, Utility and Replacement.** Obtain capture approval before paired B04/E01 and E02. Complete F, measure resource use, and record Release/rollback/permission evidence. Start the owner-approved AltTab trial only after the replacement checks are satisfied.

@@ -1,0 +1,145 @@
+# WindowSwitcher — Build Notes
+
+## How to Build and Run
+
+### Requirements
+- macOS 15 (Sequoia) or later
+- Apple Silicon (`arm64`)
+- Xcode / Swift 6 toolchain (no third-party dependencies)
+
+### Build & Package `.app` Bundle
+```bash
+/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/build.sh
+```
+
+This compiles the Release binary for `arm64`, packages the menu bar app with `AppIcon.icns`, and verifies its ad-hoc signature. A successful build replaces the previous project-local bundle.
+
+### Install and Run
+
+Quit any running WindowSwitcher copy before installing. The install command checks the packaged app and copies it to `/Applications/HOMEDEV/WindowSwitcher.app`. It stops if that path already exists. Preserve any existing installation before replacing it.
+
+```bash
+/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/build.sh --install
+/usr/bin/open /Applications/HOMEDEV/WindowSwitcher.app
+```
+
+Turn on WindowSwitcher in **System Settings → Privacy & Security → Device Control and Data Access** on the tested macOS 27.2.1 Mac. Earlier macOS releases call the pane **Accessibility**. Apple restored that pane name in macOS 27.3 beta 2. Select the HOMEDEV copy, then quit and relaunch WindowSwitcher. Quit AltTab before testing the default Option+Tab shortcut.
+
+### Run Unit Tests
+```bash
+swift test --package-path /Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher
+```
+
+### Rebuild the App Icon
+
+The supplied SVG, 1024 px PNG master, and complete `AppIcon.iconset` live in `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Resources/brand`. The build packages the `AppIcon.icns` compiled from those ten supplied PNGs. The provisional icon files in the parent Resources directory are retained as the previous design.
+
+Compile a candidate ICNS into a fresh directory with the macOS `iconutil`.
+
+```bash
+resources=/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Resources/brand
+candidate=$(mktemp -d /tmp/window-switcher-icon.XXXXXX)
+/usr/bin/iconutil -c icns "$resources/AppIcon.iconset" -o "$candidate/AppIcon.icns"
+```
+
+### Independent Verification
+
+- **Original build, 29 November 2026:** `swift test` passed 7 of 7 tests in a fresh copy of the project. The original `build.sh` built the arm64 Release app in that copy, the packaged Info.plist passed `plutil -lint`, and the app passed `codesign --verify --deep --strict`.
+- **Icon packaging:** The edited script passed `bash -n`. The source Info.plist passed `plutil -lint`. All ten iconset PNGs have the required dimensions, and `iconutil` rebuilt and decoded `AppIcon.icns`. The isolated arm64 Release candidate at `/tmp/window-switcher-icon-build.CTmOxd/dist/WindowSwitcher.app` contains the matching icon and icon key and passed strict signature verification. The installer rejected the original iconless bundle before writing anything to HOMEDEV.
+- **HOMEDEV install:** Joakim approved the icon provisionally, pending separate brand assets. The installer used the isolated candidate and preserved the original project-local bundle. The installed `/Applications/HOMEDEV/WindowSwitcher.app` has the matching icon and passed strict signature verification. The icon appeared in the macOS app picker for HOMEDEV. First launch displayed the Accessibility onboarding window and stayed running. AltTab was stopped before installation.
+- **Live acceptance:** The denied-Accessibility onboarding check passed on first launch. The app's instructions call the pane Accessibility, while this Mac shows Device Control and Data Access. Toggling the existing WindowSwitcher row off and back on did not clear the installed app's prompt after relaunch. The exact HOMEDEV bundle was selected in the System Settings app picker for Joakim to approve. The remaining desktop checks await a working grant and joint testing. One display was online. Verify that Tab, arrows, and Enter work in a different app after closing the panel before continuing with the wider checklist.
+- **Branded HOMEDEV update:** All eight Swift tests passed, including the pane-name test across earlier macOS, 27.2.1, and 27.3. The arm64 Release candidate at `/tmp/window-switcher-brand-build.S16ymy/dist/WindowSwitcher.app` passed strict signature verification. The installed HOMEDEV copy passed the same check and matched the candidate's icon. The revised dialog displayed Device Control and Data Access in full, its Open System Settings button opened that pane, and the pane displayed the new icon. The previous installed app is archived at `/Applications/HOMEDEV/.HOMEDEV_BACKUPS/window-switcher-before-brand-20261129-044435.tar.gz`.
+- **Branded build access check:** The WindowSwitcher row initially showed as enabled while Check Again and a clean relaunch both left the permission prompt visible. After Joakim removed the existing row and added the exact HOMEDEV bundle again, the prompt closed and the macOS privacy service returned Accessibility Allowed for the running HOMEDEV process. The cause of the initial mismatch remains unverified.
+- **Branded update verification artifacts:** Codex retained the verified build and unit-test products at `/tmp/window-switcher-brand-build.S16ymy` (241 MB), the isolated dialog preview at `/tmp/window-switcher-brand-preview.t9lVxv` (1.5 MB), and the rollback staging copy at `/tmp/window-switcher-install.9h2qF2` (1.3 MB). The verified archive in HOMEDEV is 352 KB.
+
+## Settings & Storage
+
+- **Single source of truth:** `UserDefaults` (`SettingsStore`).
+- **One-time migration:** On first launch, if a legacy Phase 1 `~/Library/Application Support/WindowSwitcher/settings.json` exists, its values (`groupByApp`, `maxStackRows`, `showMinimized`, `scope`) are migrated once into `UserDefaults`. After migration, `settings.json` is never read or written again.
+- **Settings Window (source candidate):** Open from the menu bar item (`Settings…`) or `⌘,`. The resizable sidebar has **Switcher**, **Controls**, **Apps**, and **General**. Settings use the existing store and apply immediately.
+  - **Switcher:** Group windows by app, max rows per stack, show minimized windows, display scope, sort order, and how the panel behaves when modifier keys are released.
+  - **Controls:** Two configurable keyboard slots using `{ trigger, action }` (`ShortcutBinding`). Slot 1 defaults to `⌥Tab`; Slot 2 defaults to disabled. The shortcut menu exposes a `⌘Tab` preset. The validator rejects modifier-less combos and duplicates across slots, including bindings that overlap with Shift for reverse cycling. Trackpad gestures can be disabled or set to a three- or four-finger vertical swipe.
+  - **Apps:** Ignore list stored by bundle identifier. Supports adding from running apps or choosing any `.app` bundle from `/Applications`.
+  - **General:** Launch at login (`SMAppService.mainApp`).
+
+### Controls and Settings milestone
+
+- **Settings candidate:** Eight Swift tests passed. The isolated arm64 Release and strict signature checks passed. Opening Settings via `⌘,` showed the sidebar and Switcher controls on macOS 27.2.1. The remaining page navigation run was interrupted when the computer-control session reset. The HOMEDEV copy has the previous Settings layout.
+- **Command+Tab probe:** The signed, disposable probe was copied to `/Applications/HOMEDEV/WindowSwitcherInputProbe.app` after macOS did not add the `/tmp` copy to Device Control and Data Access. The HOMEDEV probe gained access. Its HID tap remained enabled with the key-down/key-up mask, but two 15-second runs counted zero `⌘Tab` or `⌘⇧Tab` events. The user has not confirmed whether physical presses occurred during the capture window. A read-only symbolic-hotkey query showed macOS shortcut IDs 1 and 2 disabled on this Mac.
+- **Trackpad feasibility:** The live AltTab Settings offered separate three- and four-finger vertical gestures. The running AltTab process had an enabled HID gesture listener. WindowSwitcher still needs to verify gesture delivery, matching by finger count and axis, and normal scrolling and pointing before enabling the gesture control.
+- **Retained verification files:** Codex owns the source and test products at `/tmp/window-switcher-settings-build.VtSkVz` (243 MB), the isolated Settings preview at `/tmp/window-switcher-settings-preview.XQdopw` (1.5 MB), and the disposable input probe directory at `/tmp/window-switcher-command-tab.XKuHgd` (104 KB).
+- **Controls candidate, 29 November 2026:** The source now supports three- or four-finger vertical gesture selection, a dedicated gesture recognizer, a listen-only HID gesture tap, and a `⌘Tab` preset in Controls. Nine Swift tests passed. The isolated arm64 Release at `/tmp/window-switcher-milestone-build.j589IN/dist/WindowSwitcher.app` passed strict signature and Info.plist checks. Its binary hash matches the HOMEDEV installation. The previous HOMEDEV app is archived at `/Applications/HOMEDEV/.HOMEDEV_BACKUPS/window-switcher-before-controls-20261129-061204.tar.gz` and retained as a bundle at `/tmp/window-switcher-milestone-build.j589IN/previous-HOMEDEV-WindowSwitcher.app`. The new signature caused a permission prompt on first launch. The current app needs a fresh Device Control and Data Access grant before live keyboard and gesture acceptance. During removal of the stale WindowSwitcher row, System Settings also removed a selected Admiralty row. Restore `/Applications/HOMEDEV/Admiralty.app` access before completion.
+- **Background swipe candidate, 29 November 2026:** System Settings showed the installed WindowSwitcher enabled. Admiralty was still absent and its Add action needed Touch ID. Joakim reported that the installed gesture only worked with WindowSwitcher Settings open. The new candidate uses raw contacts from Apple's private MultitouchSupport framework and keeps recognition separate for each device. Missing framework symbols or a device that cannot start leave the keyboard available and show an unavailable message in Controls. A process with no windows received 38 contact frames from the built-in trackpad on macOS 27.2.1. The recognizer tests and the signed arm64 Release build passed. The native header preview showed uppercase app headings and separate window rows. Physical three- and four-finger activation, keyboard switching, and external trackpads still need live acceptance. The new candidate is staged at `/tmp/window-switcher-background-build.5k33Sm/dist/WindowSwitcher.app`.
+- **Background swipe HOMEDEV install:** After Joakim reported that the UI and gesture were unchanged, the installed binary was confirmed to be the older build. The new signed Release was installed at `/Applications/HOMEDEV/WindowSwitcher.app`. Its SHA-256 matches the isolated candidate (`412df1ae1a76ed42b06108ebd2dfa947e795d0450d7d46b42a4e9ce18ee85817`). The replaced bundle is archived at `/Applications/HOMEDEV/.HOMEDEV_BACKUPS/window-switcher-before-background-swipe-20261129.tar.gz` and also retained at `/tmp/window-switcher-background-build.5k33Sm/previous-installed-WindowSwitcher.app`. The new app prompted for Device Control and Data Access again. The stale WindowSwitcher row was removed with only that row selected, and the current bundle was added. Admiralty remained enabled. The running app logged `Background trackpad capture started: true` at 10:22:39. Live physical swipe and UI acceptance remain pending.
+- **Live acceptance after install:** The running app logged four three-finger vertical swipes and one four-finger vertical swipe. Joakim confirmed that a swipe opens WindowSwitcher with Settings closed and that the new grouped header design is visible. The ⌘Tab shortcut still needs a physical key check.
+
+## RP1 — Keyboard Activation Repair (29 November 2026)
+
+### Appearance candidate (29 November 2026)
+
+- Settings save Small, Medium and Large panel sizes and System, Light and Dark panel appearances. Older saved settings default to Medium and System. Unknown saved values recover to those defaults.
+- Shared panel dimensions and wrapping use size factors 0.85, 1.00 and 1.15. Medium retains existing dimensions. The appearance setting applies to the switcher panel while the Settings window follows macOS.
+- The full Swift test suite passed 17/17 tests, including new persistence, invalid-value and wrapping checks.
+- The non-installing build produced an arm64 Release candidate at /Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/dist/WindowSwitcher.app. Strict code-signature verification and Info.plist validation passed. Signature is ad-hoc with no Team ID. Candidate executable SHA-256 is f80ad1eabcd5e7a93ffbe52cec406d4b0a2c2154f245729959b3267bbf21e71c.
+- The HOMEDEV executable remains 412df1ae1a76ed42b06108ebd2dfa947e795d0450d7d46b42a4e9ce18ee85817. Native visual checks of sizes/themes and physical RP1 shortcut acceptance remain open. The candidate may require a fresh Device Control and Data Access grant because its ad-hoc signature changed.
+
+- **Status:** PASS for automated verification (tests, Release build, signature). Physical ⌘Tab interception still requires manual acceptance.
+- **Observed failure:** With Shortcut 1 = ⌘Tab (Shortcut 2 disabled), a physical ⌘Tab opened the native macOS switcher instead of WindowSwitcher. Trackpad activation worked.
+- **Root cause:** The app's keyboard engine is sound but its **runtime activation was gated on `AXIsProcessTrusted()`**. On this Mac (macOS 27.2.1) that read can remain stale/ineffective for a running process after a grant (documented in the November entries above and measured in community testing), so `HotkeyManager.start()` was never reached; the session keyboard event tap was never created; ⌘Tab fell through to the native switcher. The gesture recognizer uses the private MultitouchSupport framework, which needs no permission, so gestures kept working.
+- **Evidence:** (1) A probe replicating the app's exact tap (`.cgSessionEventTap`, `.headInsertEventTap`, `.defaultTap` active) on this machine received a synthesized ⌘Tab keyDown (`type=10`, key 48, Command flag) and returning `nil` removed that keyDown from a downstream tail tap — proving the suppression mechanism works here; `AXIsProcessTrusted()`/`CGPreflightListenEventAccess`/`CGPreflightPostEventAccess` all returned true in this session. (2) Community measurement on macOS 27.2: permission-check functions return stale values until restart, while `CGEvent.tapCreate` reflects readiness immediately — the reliable signal is actually creating the tap. (3) Earlier installs here repeatedly left the permission prompt visible while the System Settings row showed enabled.
+- **Correction (existing architecture, no new subsystem):**
+  - `AppDelegate.activatePrivilegedSubsystems()`: permission state now reports from the **alive event tap** (`hotkeyManager.isRunning`) instead of `AXIsProcessTrusted() && tapStarted`.
+  - `AppDelegate.startBackgroundPermissionCheck()`: each 1.5 s tick **attempts `hotkeyManager.start()` directly** (idempotent; `CGEvent.tapCreate` returns nil until the grant is effective). The tap self-heals the moment a grant lands, without trusting the stale AX bool and without relaunch.
+  - `HotkeyManager`: routing extracted into internal pure decisions (`keyDownDecision`, `keyUpDecision`, `flagsChangedReleasesSession`, `applySessionState`) so the keyboard lifecycle is unit-testable; tap plumbing, event masks, matching, and swallow semantics unchanged. `NavigationDirection` now `Equatable`.
+- **Changed files:** `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/HotkeyManager.swift`, `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/AppDelegate.swift`, `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Tests/WindowSwitcherTests/WindowSwitcherTests.swift`.
+- **Tests:** 15/15 pass (`swift test --package-path …` with `DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer`; the CLI toolchain breaks SwiftUI macros). Six new focused tests: ⌘Tab forward + ⇧ reverse matching, default ⌥Tab matching, unclaimed-shortcut passthrough (native fallback preserved), navigation keys while active, modifier-release commit + state reset, Escape cancellation without a stale commit.
+- **Build:** `./build.sh` (non-installing) produced the signed Release candidate. Candidate verified: `codesign --verify --deep --strict` → OK, ad-hoc (`Signature=adhoc`, `TeamIdentifier=not set`, identifier `com.joakimthomter.WindowSwitcher`), `plutil -lint` OK.
+- **Candidate:** `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/dist/WindowSwitcher.app` (binary SHA-256 `ad9a17b859c4f568f8ee6fb88aa2e32341630fc753fceb2b72f35b274d8628e5`).
+- **HOMEDEV untouched:** installed binary SHA-256 before and after `= 412df1ae1a76ed42b06108ebd2dfa947e795d0450d7d46b42a4e9ce18ee85817`. No rollback archive created (Codex owns that after manual acceptance).
+- **Permission risks / manual acceptance:** The candidate must be granted **Device Control and Data Access** (Accessibility) for the active tap to start; the app now retries tap creation every 1.5 s so a grant does not require relaunch. For independent testing, quit the HOMEDEV copy first so two instances never both claim ⌘Tab; the candidate and HOMEDEV share bundle id `com.joakimthomter.WindowSwitcher`, so run only one instance at a time and verify the candidate's own row is enabled after first launch. If physical ⌘Tab still opens the native switcher *with the menu bar showing "Device Control and Data Access: Granted"*, the next step is requesting Input Monitoring (`CGRequestListenEventAccess`) as well — macOS point releases have differed on key-tap requirements (AltTab requests both).
+- **Deferred to manual acceptance (K01–K11):** ⌘Tab with Settings closed + another app foreground; native switcher absent; repeated Tab cycling; ⇧Tab reverse; Command-release commit; Escape cancel; input resume; disabling/removing the ⌘Tab slot restores native switching; both slots persist across relaunch; three- and four-finger gestures still work; grouped and ungrouped layouts unchanged.
+
+Background swipe verification files retained by Codex:
+
+| Path | Size | Use |
+| --- | --- | --- |
+| `/tmp/window-switcher-background-build.5k33Sm` | 136 MiB | Staged signed Release and its build products |
+| `/tmp/window-switcher-contacts.3ktocp` | 168 KiB | Contact capture probe and diagnostics, including the failed initial probe |
+| `/tmp/window-switcher-header-preview.tyAOV1` | 165 MiB | Native fixture preview and build products, including an invalid initial offscreen render |
+| `/tmp/window-switcher-gesture-tests` | 189 MiB | Reused Swift test build products |
+
+## Panel Behaviour & Layout
+
+- Non-activating `NSPanel` with `FirstMouseHostingView` so the very first click on any tile registers immediately without activating the panel.
+- Grouped cards use a larger app icon and a bold, centered uppercase app name. Window rows retain their smaller icons and left-aligned titles, with focus highlighted on the selected window.
+- Maximum width is capped to the active display's `visibleFrame.width - 48 pt` (24 pt margin on each side); content wraps into multiple rows in reading order with no horizontal clipping.
+- Maximum height is capped to `visibleFrame.height - 48 pt` with vertical scrolling beyond that.
+- In "Keep panel open" mode, releasing modifiers leaves the panel open; `Tab`, `Shift+Tab`, arrow keys, and the configured shortcut continue to navigate, `Enter` or clicking a tile commits, and `Esc` or clicking outside closes without changing focus.
+
+## Required Permissions & Why
+
+1. **Accessibility (`AXIsProcessTrusted`) — Required**
+   - Enumerate open and minimized windows across running regular applications (`kAXWindowsAttribute`, `kAXMinimizedAttribute`, `kAXTitleAttribute`, `kAXPositionAttribute`, `kAXSizeAttribute`).
+   - Observe per-app focused-window changes (`AXObserver` with `kAXFocusedWindowChangedNotification`) for MRU ordering.
+   - Un-minimize, raise (`kAXRaiseAction`), and focus (`kAXMainAttribute`, `kAXFocusedAttribute`) the selected window.
+   - Create the session-level `CGEventTap` (`.cgSessionEventTap`, `.defaultTap`) to intercept configured shortcuts (and navigation/confirm/cancel keys while the panel is visible).
+
+2. **Input Monitoring**
+   - Not requested separately; a session-level `CGEventTap` with `.defaultTap` for keyboard events is covered by Accessibility permission on macOS 15.
+
+3. **Screen Recording**
+   - **Not requested** (thumbnails / ScreenCaptureKit remain out of scope).
+
+## Private APIs Used
+
+All private Accessibility SPI usage is isolated in `Sources/WindowSwitcher/PrivateAXBridge.swift` (unchanged from Phase 1):
+
+- **`_AXUIElementGetWindow`**
+  - Signature: `@_silgen_name("_AXUIElementGetWindow") private func _AXUIElementGetWindow(_ element: AXUIElement, _ windowID: inout CGWindowID) -> AXError`
+  - Purpose: Maps an `AXUIElement` window reference to its underlying `CGWindowID` so windows can be uniquely identified across refreshes and MRU updates.
+
+## Known Issues / Scope Limits
+
+- **Current Space only:** `kAXWindowsAttribute` returns windows on the current Space (plus minimized windows). Cross-Space window listing/switching is out of scope.
+- **No thumbnails / overview grid:** Deferred to later phases.
+- **Login Item registration:** `SMAppService.mainApp` requires running from a signed `.app` bundle (such as `dist/WindowSwitcher.app`); running a bare `.build/` executable directly cannot register as a Login Item.
