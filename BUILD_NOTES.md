@@ -184,7 +184,13 @@ All private Accessibility SPI usage is isolated in `Sources/WindowSwitcher/Priva
 
 - **Delivered.** Batches A+B+C+D on `main` (`866cc45`, `252a937`, `080b396`, `7d3eec5`, release plist bump), full suite 35/35, Release build, strict ad-hoc verification, clean secret scan. Installed to `/Applications/HOMEDEV/WindowSwitcher.app` (executable SHA-256 `0509607e5a2d16bfa95b008fadb2f6d19a3213bc8211bc2eb6da1195e315deb8`); quit → archive → ditto → strict verify → relaunch; running after install. Annotated tag: `v1.2.0-b3`.
 - **Rollback.** The v1.1.0-b2 build (executable SHA-256 `5e70a625…`) is archived at `/Applications/HOMEDEV/.HOMEDEV_BACKUPS/20261129-175113_WindowSwitcher-before-actions-search.tar.gz` (720 KiB). Restore: quit WindowSwitcher, remove the installed bundle, extract into `/Applications/HOMEDEV/`, relaunch.
-- **Known limitations (unchanged).** Space scope current-Space (+minimized) only (A05/C05 blocked); no thumbnails (B04/E01 permission gate); P2 items recorded not implemented; physical acceptance open by owner direction.
+- **Tests.** 41/41 pass (`DEVELOPER_DIR=/Applications/Xcode.app/Contents/Developer swift test`) — 35 prior + 6 new. Release build, strict ad-hoc verification and a clean outgoing-diff secret scan all green.
+
+## Release v1.2.1 (build 4) — install record (29 November 2026 19:06)
+
+- **Delivered.** Batch D review corrections on `main` (`091bc6d`), full suite 41/41, Release build, strict ad-hoc verification, clean secret scan, Mimosa deep scan **0 findings** (scan `scan-2026-11-29T18-05-44.227Z-6f4673e5ad38`, seal `sha256:671332f7…`). Installed to `/Applications/HOMEDEV/WindowSwitcher.app` v1.2.1 (build 4), executable SHA-256 `3dd9a89d4448c5923844db40d1ac8edd1d42b85cec3bc88373e8e5d24a71ab78`; quit → archive → ditto → strict verify → relaunch; running (PID 23338) after install. Annotated tag `v1.2.1-b4` pushed.
+- **Rollback.** The v1.2.0-b3 build (executable SHA-256 `0509607e…`) is archived at `/Applications/HOMEDEV/.HOMEDEV_BACKUPS/20261129-190637_WindowSwitcher-before-d-fix.tar.gz` (771 KiB). Restore: quit WindowSwitcher, remove the installed bundle, extract into `/Applications/HOMEDEV/`, relaunch.
+- **Unverified (physical, open):** search narrowing + arrow/Tab/Return on the installed app, Settings "Search & window actions" section interaction, context-menu action buttons across all presentation modes, action outcome messages for unsupported/failed actions, profile-isolated refresh after real close/quit. Native inspection of menus timed out during the pre-fix review; physical acceptance remains open by owner direction.
 
 ## Batch D review corrections (v1.2.1, 29 November 2026)
 
