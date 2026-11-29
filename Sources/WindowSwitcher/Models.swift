@@ -309,6 +309,7 @@ enum SwitcherLayoutGeometry {
     static let screenMargin: CGFloat = 24
     static let panelPadding: CGFloat = 14
     static let flatTileWidth: CGFloat = 156
+    static let thumbnailTileWidth: CGFloat = 220
     static let flatSpacing: CGFloat = 10
     static let groupedColumnWidth: CGFloat = 220
     static let groupedSpacing: CGFloat = 12
@@ -319,8 +320,9 @@ enum SwitcherLayoutGeometry {
         return max(1, count)
     }
 
-    static func flatItemsPerRow(maxPanelWidth: CGFloat, scale: CGFloat = 1) -> Int {
-        itemsPerRow(maxPanelWidth: maxPanelWidth, itemWidth: flatTileWidth * scale, spacing: flatSpacing * scale)
+    static func flatItemsPerRow(maxPanelWidth: CGFloat, scale: CGFloat = 1, thumbnails: Bool = false) -> Int {
+        let tileWidth = thumbnails ? thumbnailTileWidth : flatTileWidth
+        return itemsPerRow(maxPanelWidth: maxPanelWidth, itemWidth: tileWidth * scale, spacing: flatSpacing * scale)
     }
 
     static func groupedColumnsPerRow(maxPanelWidth: CGFloat, scale: CGFloat = 1) -> Int {

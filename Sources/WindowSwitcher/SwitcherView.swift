@@ -9,8 +9,12 @@ struct SwitcherView: View {
     var onWindowAction: ((WindowAction, WindowItem) -> Void)? = nil
 
     private var scale: CGFloat { viewModel.effectiveScale }
-    private var flatTileWidth: CGFloat { SwitcherLayoutGeometry.flatTileWidth * scale }
-    private var flatTileHeight: CGFloat { 106 * scale }
+    private var flatTileWidth: CGFloat {
+        (viewModel.presentationMode == .thumbnails
+            ? SwitcherLayoutGeometry.thumbnailTileWidth
+            : SwitcherLayoutGeometry.flatTileWidth) * scale
+    }
+    private var flatTileHeight: CGFloat { (viewModel.presentationMode == .thumbnails ? 224 : 106) * scale }
     private var flatSpacing: CGFloat { SwitcherLayoutGeometry.flatSpacing * scale }
     private var columnWidth: CGFloat { SwitcherLayoutGeometry.groupedColumnWidth * scale }
     private var groupedSpacing: CGFloat { SwitcherLayoutGeometry.groupedSpacing * scale }
@@ -28,9 +32,17 @@ struct SwitcherView: View {
                     if viewModel.searchEnabled {
                         searchBar
                     }
+                    if viewModel.presentationMode == .thumbnails,
+                       let notice = viewModel.thumbnailStatus {
+                        Text(notice)
+                            .font(.system(size: 11 * scale))
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .accessibilityLabel(notice)
+                    }
                     switch viewModel.presentationMode {
                     case .groupedWindows: groupedLayout
-                    case .windowGrid: flatLayout
+                    case .windowGrid, .thumbnails: flatLayout
                     case .applicationIcons: iconsLayout
                     case .titles: titlesLayout
                     }
@@ -366,7 +378,30 @@ struct SwitcherView: View {
     private func flatTile(_ item: WindowItem) -> some View {
         let isSelected = viewModel.selectedKey == item.key
         return VStack(spacing: 8) {
-            appIconView(item.appIcon, size: 40 * scale)
+            if viewModel.presentationMode == .thumbnails {
+                ZStack {
+                    RoundedRectangle(cornerRadius: 6)
+                        .fill(Color.black.opacity(0.12))
+                    if let thumbnail = viewModel.thumbnails[item.key] {
+                        Image(nsImage: thumbnail)
+                            .resizable()
+                            .scaledToFit()
+                    } else {
+                        VStack(spacing: 5) {
+                            appIconView(item.appIcon, size: 38 * scale)
+                            if item.isAppOnly {
+                                Text("No open window")
+                                    .font(.system(size: 10 * scale))
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+                .frame(width: flatTileWidth - 16 * scale, height: 116 * scale)
+                .clipped()
+            } else {
+                appIconView(item.appIcon, size: 40 * scale)
+            }
             if viewModel.titleDisplay != .appName {
                 Text(displayText(item))
                     .font(.system(size: 12 * scale, weight: isSelected ? .semibold : .regular))

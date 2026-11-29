@@ -1,6 +1,7 @@
 import Combine
 import CoreGraphics
 import Foundation
+import AppKit
 
 /// Observable view model driving the SwiftUI switcher panel.
 @MainActor
@@ -23,6 +24,8 @@ final class SwitcherViewModel: ObservableObject {
     @Published var searchEnabled: Bool = true
     /// Transient truthful outcome for failed/unsupported session actions (D06 fix 5).
     @Published var statusMessage: String? = nil
+    @Published var thumbnails: [WindowKey: NSImage] = [:]
+    @Published var thumbnailStatus: String? = nil
 
     /// Case-insensitive substring match over window title and app name (D06).
     func matchesSearch(_ item: WindowItem) -> Bool {
@@ -106,7 +109,9 @@ final class SwitcherViewModel: ObservableObject {
 
     func updateLayoutBounds(maxPanelWidth: CGFloat) {
         let scale = effectiveScale
-        let newFlat = SwitcherLayoutGeometry.flatItemsPerRow(maxPanelWidth: maxPanelWidth, scale: scale)
+        let newFlat = SwitcherLayoutGeometry.flatItemsPerRow(
+            maxPanelWidth: maxPanelWidth, scale: scale, thumbnails: presentationMode == .thumbnails
+        )
         let newGrouped = SwitcherLayoutGeometry.groupedColumnsPerRow(maxPanelWidth: maxPanelWidth, scale: scale)
         if flatItemsPerRow != newFlat { flatItemsPerRow = newFlat }
         if groupedColumnsPerRow != newGrouped { groupedColumnsPerRow = newGrouped }
@@ -121,6 +126,8 @@ final class SwitcherViewModel: ObservableObject {
         self.minimizedPlacement = settings.minimizedPlacement
         self.searchQuery = "" // each session starts with a clean search state (D06)
         self.statusMessage = nil
+        self.thumbnails = [:]
+        self.thumbnailStatus = nil
         self.searchEnabled = settings.searchEnabled
         self.windows = windows
         self.groupByApp = settings.presentationMode.usesGroupedColumns
@@ -147,7 +154,7 @@ final class SwitcherViewModel: ObservableObject {
                     windows: windows, groupByApp: true, sortOrder: settings.sortOrder
                 )
             }
-        case .windowGrid:
+        case .windowGrid, .thumbnails:
             if backward {
                 let first = orderedFlatWindows.first?.key
                 self.selectedKey = SwitcherNavigation.moveHorizontal(
@@ -204,7 +211,7 @@ final class SwitcherViewModel: ObservableObject {
             default: delta = 1
             }
             selectedKey = ordered[(idx + delta + ordered.count) % ordered.count].key
-        case .groupedWindows, .windowGrid:
+        case .groupedWindows, .windowGrid, .thumbnails:
             // Navigation always walks the visible, search-filtered results (D06 fix 1).
             switch direction {
             case .tabForward, .right:

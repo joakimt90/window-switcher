@@ -547,8 +547,31 @@ final class WindowSwitcherTests: XCTestCase {
         // Explicit mode values round-trip; unknown values fall back to the default.
         let explicit = try decode(#"{"presentationMode": "titles"}"#)
         XCTAssertEqual(explicit.presentationMode, .titles)
+        let thumbnails = try decode(#"{"presentationMode": "thumbnails"}"#)
+        XCTAssertEqual(thumbnails.presentationMode, .thumbnails)
+        XCTAssertFalse(thumbnails.presentationMode.usesGroupedColumns)
         let unknown = try decode(#"{"presentationMode": "hologram"}"#)
         XCTAssertEqual(unknown.presentationMode, .groupedWindows)
+    }
+
+    func testThumbnailModeKeepsGridNavigationAndFitsWiderTiles() {
+        let width: CGFloat = 700
+        let iconColumns = SwitcherLayoutGeometry.flatItemsPerRow(maxPanelWidth: width)
+        let thumbnailColumns = SwitcherLayoutGeometry.flatItemsPerRow(maxPanelWidth: width, thumbnails: true)
+        XCTAssertLessThan(thumbnailColumns, iconColumns)
+
+        var settings = SwitcherSettings.default
+        settings.presentationMode = .thumbnails
+        let first = makeWindow(pid: 1, wid: 10, app: "Safari", title: "First", rank: 0)
+        let second = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "Second", rank: 1)
+        let vm = SwitcherViewModel()
+        vm.load(windows: [first, second], settings: settings, backward: false)
+        vm.updateLayoutBounds(maxPanelWidth: width)
+        XCTAssertEqual(vm.flatItemsPerRow, thumbnailColumns)
+        XCTAssertEqual(vm.selectedWindow?.key, second.key)
+        vm.navigate(.right)
+        XCTAssertEqual(vm.selectedWindow?.key, first.key)
+        XCTAssertTrue(vm.thumbnails.isEmpty)
     }
 
     func testAutoPanelSizeAdaptsToWindowCount() {

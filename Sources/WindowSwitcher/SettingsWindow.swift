@@ -1,5 +1,6 @@
 import AppKit
 import Carbon.HIToolbox
+import CoreGraphics
 import ServiceManagement
 import SwiftUI
 import UniformTypeIdentifiers
@@ -112,6 +113,7 @@ private enum SettingsPage: String, CaseIterable, Identifiable {
 
 private struct SwitcherSettingsPage: View {
     @ObservedObject var settingsStore: SettingsStore
+    @State private var captureAccessGranted = CGPreflightScreenCaptureAccess()
 
     var body: some View {
         Form {
@@ -158,6 +160,27 @@ private struct SwitcherSettingsPage: View {
                 }
             }
 
+            Section {
+                HStack {
+                    Text("Screen Recording access")
+                    Spacer()
+                    Text(captureAccessGranted ? "Granted" : "Not granted")
+                        .foregroundStyle(.secondary)
+                }
+                Button("Request access for thumbnails") {
+                    captureAccessGranted = CGRequestScreenCaptureAccess()
+                }
+                Button("Open Screen Recording settings") {
+                    if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture") {
+                        NSWorkspace.shared.open(url)
+                    }
+                }
+            } header: {
+                Text("Thumbnails")
+            } footer: {
+                Text("Only Thumbnails mode captures windows. If access is denied or a window cannot be captured, its app icon remains available. Quit and relaunch WindowSwitcher after granting access.")
+            }
+
             Section("Placement & Titles") {
                 Picker("Panel placement", selection: $settingsStore.settings.displayPlacement) {
                     ForEach(DisplayPlacement.allCases, id: \.self) { placement in
@@ -193,6 +216,7 @@ private struct SwitcherSettingsPage: View {
             }
         }
         .formStyle(.grouped)
+        .onAppear { captureAccessGranted = CGPreflightScreenCaptureAccess() }
     }
 }
 

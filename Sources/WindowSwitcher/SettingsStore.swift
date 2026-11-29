@@ -136,6 +136,7 @@ enum SwitcherPanelSize: String, Codable, CaseIterable {
 enum PresentationMode: String, Codable, CaseIterable, Equatable {
     case groupedWindows
     case windowGrid
+    case thumbnails
     case applicationIcons
     case titles
 
@@ -143,6 +144,7 @@ enum PresentationMode: String, Codable, CaseIterable, Equatable {
         switch self {
         case .groupedWindows: return "Grouped Windows"
         case .windowGrid: return "Window Grid"
+        case .thumbnails: return "Thumbnails"
         case .applicationIcons: return "Application Icons"
         case .titles: return "Titles"
         }

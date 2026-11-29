@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private let windowStore = WindowStore()
     private let hotkeyManager = HotkeyManager()
     private let gestureManager = TrackpadGestureManager()
+    private let thumbnailCapture = ThumbnailCapture()
     private let viewModel = SwitcherViewModel()
     private lazy var panelController = SwitcherPanelController(
         viewModel: viewModel,
@@ -78,6 +79,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationWillTerminate(_ notification: Notification) {
         hotkeyManager.stop()
         gestureManager.stop()
+        thumbnailCapture.stop()
         permissionPollTimer?.invalidate()
     }
 
@@ -330,6 +332,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewModel.updateLayoutBounds(maxPanelWidth: maxWidth)
         hotkeyManager.isSwitcherActive = true
         panelController.show(on: screen, appearance: settings.appearance)
+        if settings.presentationMode == .thumbnails, let sessionID = activeSessionID {
+            thumbnailCapture.start(
+                windows: windows,
+                onImage: { [weak self] key, image in
+                    guard let self, self.activeSessionID == sessionID else { return }
+                    self.viewModel.thumbnails[key] = image
+                },
+                onStatus: { [weak self] message in
+                    guard let self, self.activeSessionID == sessionID else { return }
+                    self.viewModel.thumbnailStatus = message
+                }
+            )
+        }
     }
 
     private func commitCurrentSelection() {
@@ -427,6 +442,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func closeSwitcher() {
+        thumbnailCapture.stop()
+        viewModel.thumbnails = [:]
+        viewModel.thumbnailStatus = nil
         hotkeyManager.isSwitcherActive = false
         activeProfile = nil
         sessionFrontmostPID = nil
