@@ -609,4 +609,145 @@ final class WindowSwitcherTests: XCTestCase {
 
         XCTAssertEqual(vm.titleEntries.map(\.key), [w1.key, w2.key, w3.key])
     }
+
+    // MARK: - Batch C: Trigger Profiles
+
+    private let cmdTabCombo = KeyCombo(keyCode: UInt16(kVK_Tab), modifiers: [.command])
+
+    func testTriggerProfileMigrationPreservesSavedBehavior() {
+        var settings = SwitcherSettings.default
+        settings.shortcutSlot1 = ShortcutBinding(trigger: .keyCombo(cmdTabCombo), action: .showSwitcher)
+        settings.shortcutSlot2 = nil
+        settings.trackpadGesture = .threeFingerVertical
+
+        let profiles = settings.resolvedTriggerProfiles
+        XCTAssertEqual(profiles.count, 2)
+        XCTAssertEqual(profiles[0].name, "Shortcut 1")
+        XCTAssertEqual(profiles[0].trigger, .keyboard(cmdTabCombo))
+        XCTAssertEqual(profiles[1].trigger, .gesture(.threeFingerVertical))
+        // No overrides: migrated profiles must behave exactly like the globals.
+        XCTAssertFalse(profiles.contains { $0.presentationOverride != nil || $0.sizeOverride != nil })
+        XCTAssertEqual(settings.activeKeyboardBindings.map { $0.keyCombo }, [cmdTabCombo])
+        XCTAssertEqual(settings.activeGestureProfile?.trigger, .gesture(.threeFingerVertical))
+
+        // Disabled slot 2 produces no profile; disabled gesture produces no gesture profile.
+        var bare = SwitcherSettings.default
+        XCTAssertEqual(bare.resolvedTriggerProfiles.count, 1) // default ⌥Tab slot
+        bare.trackpadGesture = .disabled
+        XCTAssertNil(bare.activeGestureProfile)
+    }
+
+    func testTriggerProfileValidatorRejectsConflicts() {
+        let p1 = TriggerProfile(name: "One", trigger: .keyboard(cmdTabCombo))
+        let p2 = TriggerProfile(name: "Two", trigger: .keyboard(cmdTabCombo))
+        let shiftVariant = TriggerProfile(name: "Shift", trigger: .keyboard(KeyCombo(keyCode: UInt16(kVK_Tab), modifiers: [.command, .shift])))
+        let disabled = TriggerProfile(name: "Off", isEnabled: false, trigger: .keyboard(cmdTabCombo))
+        let g3 = TriggerProfile(name: "G3", trigger: .gesture(.threeFingerVertical))
+        let g3b = TriggerProfile(name: "G3b", trigger: .gesture(.threeFingerVertical))
+
+        let bothEnabled = TriggerProfileValidator.issues(in: [p1, p2])
+        XCTAssertEqual(bothEnabled[p1.id], .duplicateBinding)
+        XCTAssertEqual(bothEnabled[p2.id], .duplicateBinding)
+
+        // Shift variants share the binding (Shift = reverse modifier).
+        let shiftPair = TriggerProfileValidator.issues(in: [p1, shiftVariant])
+        XCTAssertEqual(shiftPair[p1.id], .duplicateBinding)
+
+        // Disabled duplicates are harmless.
+        let withDisabled = TriggerProfileValidator.issues(in: [p1, disabled])
+        XCTAssertNil(withDisabled[p1.id])
+        XCTAssertNil(withDisabled[disabled.id])
+
+        // Nine keyboard profiles are fine; ten are not.
+        var nine = (0..<9).map { idx in
+            TriggerProfile(name: "K\(idx)", trigger: .keyboard(KeyCombo(keyCode: UInt16(kVK_ANSI_A) + UInt16(idx), modifiers: [.command, .option])))
+        }
+        XCTAssertNil(TriggerProfileValidator.issues(in: nine)[nine[0].id])
+        nine.append(TriggerProfile(name: "Overflow", trigger: .keyboard(KeyCombo(keyCode: UInt16(kVK_ANSI_Z), modifiers: [.command, .control, .option]))))
+        let overflow = TriggerProfileValidator.issues(in: nine)
+        XCTAssertEqual(overflow.count, 10)
+        XCTAssertEqual(overflow[nine.last!.id], .tooManyKeyboardProfiles)
+
+        // Duplicate enabled gestures are ambiguous.
+        let gestures = TriggerProfileValidator.issues(in: [g3, g3b])
+        XCTAssertEqual(gestures[g3b.id], .ambiguousGesture)
+    }
+
+    func testProfileOverridesApplyToSessionSettings() {
+        var global = SwitcherSettings.default
+        global.presentationMode = .groupedWindows
+        global.panelSize = .large
+        global.appearance = .light
+        global.modifierReleaseBehavior = .switchToSelected
+        global.hoverSelectionEnabled = true
+        global.showMinimized = true
+
+        let profile = TriggerProfile(
+            name: "Titles in current app",
+            trigger: .keyboard(cmdTabCombo),
+            appScope: .currentApp,
+            displayScope: .activeDisplay,
+            showMinimized: false,
+            presentationOverride: .titles,
+            sizeOverride: .small,
+            themeOverride: .dark,
+            releaseBehaviorOverride: .keepPanelOpen,
+            hoverSelectOverride: false
+        )
+
+        let session = profile.resolveSessionSettings(global: global)
+        XCTAssertEqual(session.displayScope, .activeDisplay)
+        XCTAssertFalse(session.showMinimized)
+        XCTAssertEqual(session.presentationMode, .titles)
+        XCTAssertEqual(session.panelSize, .small)
+        XCTAssertEqual(session.appearance, .dark)
+        XCTAssertEqual(session.modifierReleaseBehavior, .keepPanelOpen)
+        XCTAssertFalse(session.hoverSelectionEnabled)
+        XCTAssertEqual(session.groupByApp, false) // titles mode is not grouped
+
+        // Unset overrides inherit the globals.
+        let plain = TriggerProfile(name: "Plain", trigger: .keyboard(cmdTabCombo))
+        let inherited = plain.resolveSessionSettings(global: global)
+        XCTAssertEqual(inherited.presentationMode, .groupedWindows)
+        XCTAssertEqual(inherited.panelSize, .large)
+        XCTAssertEqual(inherited.appearance, .light)
+        XCTAssertTrue(inherited.hoverSelectionEnabled)
+    }
+
+    func testForegroundExceptionSuppressesTriggerPassthrough() {
+        let hk = HotkeyManager()
+        hk.updateBindings([binding(cmdTabCombo)])
+
+        // No suppression: ⌘Tab activates the session (existing behaviour).
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_Tab), modifiers: [.command], triggerSuppressed: false),
+            .activateOrCycle(backward: false, requiredModifiers: [.command])
+        )
+        // Foreground exception (e.g. inside a VM): the combo passes through natively.
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_Tab), modifiers: [.command], triggerSuppressed: true),
+            .passThrough
+        )
+    }
+
+    func testSettingsRoundTripTriggerProfiles() throws {
+        let suiteName = "WindowSwitcherProfiles.\(UUID().uuidString)"
+        let defaults = UserDefaults(suiteName: suiteName)!
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+        let missingLegacy = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+
+        let store = SettingsStore(defaults: defaults, legacyJSONURL: missingLegacy)
+        let profile = TriggerProfile(
+            name: "Titles",
+            trigger: .keyboard(cmdTabCombo),
+            appScope: .currentApp,
+            presentationOverride: .titles
+        )
+        let gesture = TriggerProfile(name: "Gesture", trigger: .gesture(.fourFingerVertical))
+        store.settings.triggerProfiles = [profile, gesture]
+
+        let restored = SettingsStore(defaults: defaults, legacyJSONURL: missingLegacy)
+        XCTAssertEqual(restored.settings.triggerProfiles, [profile, gesture])
+        XCTAssertEqual(restored.settings.activeKeyboardBindings.map { $0.keyCombo }, [cmdTabCombo])
+    }
 }

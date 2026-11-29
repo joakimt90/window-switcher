@@ -39,12 +39,16 @@ final class HotkeyManager {
         case swallow
     }
 
-    var onActivateOrCycle: ((_ backward: Bool) -> Void)?
+    var onActivateOrCycle: ((_ backward: Bool, _ combo: KeyCombo) -> Void)?
     var onNavigate: ((_ direction: NavigationDirection) -> Void)?
     var onModifiersReleased: (() -> Void)?
     var onConfirm: (() -> Void)?
     var onCancel: (() -> Void)?
     var onTapStatusChanged: ((_ active: Bool) -> Void)?
+
+    /// Foreground-app trigger exception (C09): when true, shortcut presses pass
+    /// through untouched so native input keeps working (e.g. inside a VM).
+    var isTriggerSuppressed: (() -> Bool)?
 
     /// Reflects whether the switcher panel is currently visible.
     var isSwitcherActive: Bool = false {
@@ -76,8 +80,13 @@ final class HotkeyManager {
     // MARK: - Pure routing decisions (unit-testable)
 
     /// Evaluates a key-down against the active bindings and switcher session.
-    func keyDownDecision(keyCode: UInt16, modifiers: KeyModifiers) -> KeyDownDecision {
+    /// When `triggerSuppressed` (foreground exception) a binding match degrades to
+    /// pass-through so the shortcut keeps its native meaning (C09).
+    func keyDownDecision(keyCode: UInt16, modifiers: KeyModifiers, triggerSuppressed: Bool = false) -> KeyDownDecision {
         if let match = matchBinding(keyCode: keyCode, modifiers: modifiers) {
+            if triggerSuppressed {
+                return .passThrough
+            }
             return .activateOrCycle(backward: match.backward, requiredModifiers: match.combo.modifiers)
         }
 
@@ -223,11 +232,16 @@ final class HotkeyManager {
             return Unmanaged.passUnretained(event)
 
         case .keyDown:
-            let decision = keyDownDecision(keyCode: keyCode, modifiers: mods)
+            let suppressed = isTriggerSuppressed?() ?? false
+            let decision = keyDownDecision(keyCode: keyCode, modifiers: mods, triggerSuppressed: suppressed)
             applySessionState(onKeyDown: keyCode, decision: decision)
             switch decision {
             case .activateOrCycle(let backward, _):
-                onActivateOrCycle?(backward)
+                if let match = matchBinding(keyCode: keyCode, modifiers: mods) {
+                    onActivateOrCycle?(backward, match.combo)
+                } else {
+                    onActivateOrCycle?(backward, KeyCombo(keyCode: keyCode, modifiers: mods.withoutShift))
+                }
                 return nil
             case .navigate(let direction):
                 onNavigate?(direction)

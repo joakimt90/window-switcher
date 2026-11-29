@@ -244,37 +244,52 @@ private struct ShortcutsSettingsTab: View {
     @ObservedObject var settingsStore: SettingsStore
     let onRecordingChanged: (Bool) -> Void
 
-    @State private var recordingSlot: Int?
-    @State private var errorSlot1: String?
-    @State private var errorSlot2: String?
+    @State private var recordingProfileID: UUID?
+    @State private var profileErrors: [UUID: String] = [:]
+    @State private var expandedIDs: Set<UUID> = []
     @State private var keyMonitor: Any?
+
+    private var profiles: [TriggerProfile] {
+        settingsStore.settings.resolvedTriggerProfiles
+    }
 
     var body: some View {
         Form {
             Section {
-                shortcutRow(
-                    title: "Shortcut 1",
-                    slot: 1,
-                    binding: settingsStore.settings.shortcutSlot1,
-                    errorMessage: errorSlot1
-                )
-
-                shortcutRow(
-                    title: "Shortcut 2",
-                    slot: 2,
-                    binding: settingsStore.settings.shortcutSlot2,
-                    errorMessage: errorSlot2
-                )
+                ForEach(profilesBinding) { profileBinding in
+                    profileDisclosure(profileBinding)
+                }
+                HStack {
+                    Spacer()
+                    Button("Add keyboard profile") {
+                        addKeyboardProfile()
+                    }
+                    .disabled(keyboardCount >= TriggerProfileValidator.maxKeyboardProfiles)
+                }
             } header: {
-                Text("Keyboard shortcuts")
+                Text("Trigger Profiles")
             } footer: {
-                Text("Hold the modifier keys and press the shortcut key to open the switcher. Press again to cycle forward, or with Shift to cycle back. Use the shortcut menu to set ⌘Tab if the recorder cannot capture it.")
+                Text("Up to \(TriggerProfileValidator.maxKeyboardProfiles) keyboard profiles plus one gesture. Conflicting enabled shortcuts are rejected, never reassigned. Shift reverses cycling while the trigger is held.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
 
             Section {
-                Picker("Open with", selection: $settingsStore.settings.trackpadGesture) {
+                Picker("Open with", selection: Binding(
+                    get: { settingsStore.settings.trackpadGesture },
+                    set: { newValue in
+                        settingsStore.settings.trackpadGesture = newValue
+                        mutateProfiles { list in
+                            if newValue == .disabled {
+                                list.removeAll { $0.trigger.isGesture }
+                            } else if let idx = list.firstIndex(where: { $0.trigger.isGesture }) {
+                                list[idx].trigger = .gesture(newValue)
+                            } else {
+                                list.append(TriggerProfile(name: "Gesture", trigger: .gesture(newValue)))
+                            }
+                        }
+                    }
+                )) {
                     ForEach(TrackpadGesture.allCases, id: \.self) { gesture in
                         Text(gesture.label).tag(gesture)
                     }
@@ -291,83 +306,217 @@ private struct ShortcutsSettingsTab: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section {
+                Toggle("Select on hover", isOn: $settingsStore.settings.hoverSelectionEnabled)
+                Toggle("Show minimized windows", isOn: $settingsStore.settings.showMinimized)
+                Toggle("Show hidden-app windows", isOn: $settingsStore.settings.showHiddenWindows)
+                Toggle("Show full-screen windows", isOn: $settingsStore.settings.showFullscreenWindows)
+                Toggle("Include apps without windows", isOn: $settingsStore.settings.showWindowlessApps)
+                Picker("Suspended windows", selection: $settingsStore.settings.minimizedPlacement) {
+                    ForEach(MinimizedPlacement.allCases, id: \.self) { placement in
+                        Text(placement.label).tag(placement)
+                    }
+                }
+            } header: {
+                Text("Global defaults")
+            } footer: {
+                Text("Profiles inherit these choices unless they override them.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
+        .onAppear {
+            materializeProfilesIfNeeded()
+        }
         .onDisappear {
             stopRecording()
         }
     }
 
+    // Editing binding over the stored profile list (materialized once from migration).
+    private var profilesBinding: Binding<[TriggerProfile]> {
+        Binding(
+            get: { settingsStore.settings.triggerProfiles ?? settingsStore.settings.resolvedTriggerProfiles },
+            set: { newValue in
+                settingsStore.settings.triggerProfiles = newValue
+                refreshValidationIssues(for: newValue)
+            }
+        )
+    }
+
+    private var keyboardCount: Int {
+        profiles.filter { $0.trigger.isKeyboard }.count
+    }
+
+    // MARK: - Profile row
+
     @ViewBuilder
-    private func shortcutRow(
-        title: String,
-        slot: Int,
-        binding: ShortcutBinding?,
-        errorMessage: String?
-    ) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
+    private func profileDisclosure(_ profile: Binding<TriggerProfile>) -> some View {
+        let id = profile.wrappedValue.id
+        DisclosureGroup(
+            isExpanded: Binding(
+                get: { expandedIDs.contains(id) },
+                set: { if $0 { expandedIDs.insert(id) } else { expandedIDs.remove(id) } }
+            )
+        ) {
+            profileDetail(profile)
+        } label: {
             HStack {
-                Text(title)
+                    Toggle("", isOn: profile.isEnabled)
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(profile.wrappedValue.name)
+                        .font(.body)
+                    Text(profile.wrappedValue.trigger.displayString)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
-                Button(action: {
-                    if recordingSlot == slot {
-                        stopRecording()
-                    } else {
-                        startRecording(slot: slot)
-                    }
-                }) {
-                    Text(buttonLabel(slot: slot, binding: binding))
-                        .frame(minWidth: 120)
+                if let error = profileErrors[id] {
+                    Image(systemName: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.yellow)
+                        .help(error)
                 }
-                .buttonStyle(.bordered)
-                .tint(recordingSlot == slot ? .accentColor : nil)
-
-                Menu {
-                    Button("Use ⌘Tab") {
-                        stopRecording()
-                        _ = saveShortcut(
-                            KeyCombo(keyCode: UInt16(kVK_Tab), modifiers: [.command]),
-                            slot: slot
-                        )
+                if profile.wrappedValue.trigger.isKeyboard {
+                    Button(role: .destructive) {
+                        removeProfile(id)
+                    } label: {
+                        Image(systemName: "minus.circle")
                     }
-                } label: {
-                    Image(systemName: "ellipsis.circle")
+                    .buttonStyle(.borderless)
+                    .help("Remove profile")
                 }
-                .menuStyle(.borderlessButton)
-                .fixedSize()
-                .accessibilityLabel("\(title) options")
+            }
+        }
+    }
 
-                if binding != nil {
+    @ViewBuilder
+    private func profileDetail(_ profile: Binding<TriggerProfile>) -> some View {
+        let id = profile.wrappedValue.id
+        VStack(alignment: .leading, spacing: 8) {
+            if profile.wrappedValue.trigger.isKeyboard {
+                HStack {
+                    Text("Shortcut")
+                    Spacer()
                     Button(action: {
-                        clearSlot(slot)
+                        if recordingProfileID == id {
+                            stopRecording()
+                        } else {
+                            startRecording(profileID: id)
+                        }
                     }) {
-                        Image(systemName: "xmark.circle.fill")
-                            .foregroundStyle(.secondary)
+                        Text(recordingProfileID == id ? "Press shortcut…" : triggerButtonLabel(profile.wrappedValue))
+                            .frame(minWidth: 120)
                     }
-                    .buttonStyle(.plain)
-                    .help("Disable this shortcut")
+                    .buttonStyle(.bordered)
+                    .tint(recordingProfileID == id ? .accentColor : nil)
+
+                    Menu {
+                        Button("Use ⌘Tab") {
+                            stopRecording()
+                            _ = saveTrigger(KeyCombo(keyCode: UInt16(kVK_Tab), modifiers: [.command]), for: id)
+                        }
+                    } label: {
+                        Image(systemName: "ellipsis.circle")
+                    }
+                    .menuStyle(.borderlessButton)
+                    .fixedSize()
+                }
+                if let error = profileErrors[id] {
+                    Text(error)
+                        .font(.caption)
+                        .foregroundStyle(.red)
                 }
             }
 
-            if let errorMessage {
-                Text(errorMessage)
-                    .font(.caption)
-                    .foregroundStyle(.red)
+            Picker("Apps", selection: profile.appScope) {
+                ForEach(AppScope.allCases, id: \.self) { scope in
+                    Text(scope.label).tag(scope)
+                }
+            }
+            Picker("Displays", selection: profile.displayScope) {
+                ForEach(DisplayScope.allCases, id: \.self) { scope in
+                    Text(scope.label).tag(scope)
+                }
+            }
+            overridePicker("Minimized", value: profile.showMinimized)
+            overridePicker("Hidden", value: profile.showHidden)
+            overridePicker("Full screen", value: profile.showFullscreen)
+            overridePicker("Windowless apps", value: profile.includeWindowlessApps)
+            optionalValuePicker("Suspended order", value: profile.minimizedPlacement, cases: MinimizedPlacement.allCases)
+            optionalValuePicker("Presentation", value: profile.presentationOverride, cases: PresentationMode.allCases)
+            optionalValuePicker("Panel size", value: profile.sizeOverride, cases: SwitcherPanelSize.allCases)
+            optionalValuePicker("Theme", value: profile.themeOverride, cases: SwitcherAppearance.allCases)
+            optionalValuePicker("On release", value: profile.releaseBehaviorOverride, cases: ModifierReleaseBehavior.allCases)
+            overridePicker("Hover selects", value: profile.hoverSelectOverride)
+
+            TextField("Profile name", text: profile.name)
+        }
+        .padding(.vertical, 4)
+    }
+
+    // MARK: - Profile mutations
+
+    private func materializeProfilesIfNeeded() {
+        if settingsStore.settings.triggerProfiles == nil {
+            settingsStore.settings.triggerProfiles = settingsStore.settings.resolvedTriggerProfiles
+            refreshValidationIssues(for: settingsStore.settings.triggerProfiles ?? [])
+        }
+    }
+
+    private func addKeyboardProfile() {
+        guard keyboardCount < TriggerProfileValidator.maxKeyboardProfiles else { return }
+        let profile = TriggerProfile(
+            name: "Profile \(keyboardCount + 1)",
+            isEnabled: false,
+            trigger: .keyboard(KeyCombo(keyCode: UInt16(kVK_ANSI_T), modifiers: [.command, .option]))
+        )
+        mutateProfiles { $0.append(profile) }
+        expandedIDs.insert(profile.id)
+    }
+
+    private func removeProfile(_ id: UUID) {
+        if recordingProfileID == id { stopRecording() }
+        mutateProfiles { $0.removeAll { $0.id == id } }
+        profileErrors[id] = nil
+    }
+
+    private func mutateProfiles(_ change: (inout [TriggerProfile]) -> Void) {
+        var list = settingsStore.settings.resolvedTriggerProfiles
+        change(&list)
+        settingsStore.settings.triggerProfiles = list
+        refreshValidationIssues(for: list)
+    }
+
+    private func refreshValidationIssues(for list: [TriggerProfile]) {
+        let issues = TriggerProfileValidator.issues(in: list)
+        var messages: [UUID: String] = [:]
+        for (id, issue) in issues {
+            switch issue {
+            case .duplicateBinding: messages[id] = "Already used by another enabled profile."
+            case .tooManyKeyboardProfiles: messages[id] = "More than \(TriggerProfileValidator.maxKeyboardProfiles) keyboard profiles."
+            case .ambiguousGesture: messages[id] = "Duplicate gesture trigger."
             }
         }
+        profileErrors = messages
     }
 
-    private func buttonLabel(slot: Int, binding: ShortcutBinding?) -> String {
-        if recordingSlot == slot {
-            return "Press shortcut…"
+    // MARK: - Trigger recording
+
+    private func triggerButtonLabel(_ profile: TriggerProfile) -> String {
+        if case .keyboard(let combo) = profile.trigger {
+            return combo.displayString
         }
-        return binding?.keyCombo?.displayString ?? "Disabled"
+        return "Disabled"
     }
 
-    private func startRecording(slot: Int) {
+    private func startRecording(profileID: UUID) {
         stopRecording()
-        recordingSlot = slot
-        if slot == 1 { errorSlot1 = nil } else { errorSlot2 = nil }
+        recordingProfileID = profileID
+        profileErrors[profileID] = nil
         onRecordingChanged(true)
 
         keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
@@ -378,29 +527,31 @@ private struct ShortcutsSettingsTab: View {
 
             let mods = modifiers(from: event.modifierFlags)
             let combo = KeyCombo(keyCode: event.keyCode, modifiers: mods)
-            if saveShortcut(combo, slot: slot) {
+            if saveTrigger(combo, for: profileID) {
                 stopRecording()
             }
             return nil
         }
     }
 
-    private func saveShortcut(_ combo: KeyCombo, slot: Int) -> Bool {
-        let otherSlot = slot == 1 ? settingsStore.settings.shortcutSlot2 : settingsStore.settings.shortcutSlot1
-        if let error = ShortcutValidator.validate(combo, otherSlot: otherSlot) {
-            if slot == 1 { errorSlot1 = error.localizedDescription }
-            else { errorSlot2 = error.localizedDescription }
+    private func saveTrigger(_ combo: KeyCombo, for profileID: UUID) -> Bool {
+        var list = settingsStore.settings.resolvedTriggerProfiles
+        guard let idx = list.firstIndex(where: { $0.id == profileID }) else { return false }
+
+        let conflicts = list.contains { other in
+            guard other.id != profileID, other.isEnabled, case .keyboard(let otherCombo) = other.trigger else { return false }
+            return otherCombo.keyCode == combo.keyCode
+                && otherCombo.modifiers.withoutShift == combo.modifiers.withoutShift
+        }
+        if conflicts {
+            profileErrors[profileID] = "Already used by another enabled profile."
             return false
         }
 
-        let binding = ShortcutBinding(trigger: .keyCombo(combo), action: .showSwitcher)
-        if slot == 1 {
-            settingsStore.settings.shortcutSlot1 = binding
-            errorSlot1 = nil
-        } else {
-            settingsStore.settings.shortcutSlot2 = binding
-            errorSlot2 = nil
-        }
+        list[idx].trigger = .keyboard(combo)
+        list[idx].isEnabled = true
+        settingsStore.settings.triggerProfiles = list
+        refreshValidationIssues(for: list)
         return true
     }
 
@@ -409,22 +560,32 @@ private struct ShortcutsSettingsTab: View {
             NSEvent.removeMonitor(monitor)
             keyMonitor = nil
         }
-        if recordingSlot != nil {
-            recordingSlot = nil
+        if recordingProfileID != nil {
+            recordingProfileID = nil
             onRecordingChanged(false)
         }
     }
 
-    private func clearSlot(_ slot: Int) {
-        if recordingSlot == slot {
-            stopRecording()
+    // MARK: - Override controls
+
+    private func overridePicker(_ title: String, value: Binding<Bool?>) -> some View {
+        Picker(title, selection: value) {
+            Text("Use global default").tag(Bool?.none)
+            Text("On").tag(Bool?.some(true))
+            Text("Off").tag(Bool?.some(false))
         }
-        if slot == 1 {
-            settingsStore.settings.shortcutSlot1 = nil
-            errorSlot1 = nil
-        } else {
-            settingsStore.settings.shortcutSlot2 = nil
-            errorSlot2 = nil
+    }
+
+    private func optionalValuePicker<Value: Hashable & ProfileOverrideOption>(
+        _ title: String,
+        value: Binding<Value?>,
+        cases: [Value]
+    ) -> some View {
+        Picker(title, selection: value) {
+            Text("Use global default").tag(Value?.none)
+            ForEach(cases, id: \.self) { option in
+                Text(option.label).tag(Value?.some(option))
+            }
         }
     }
 
@@ -536,6 +697,48 @@ private struct IgnoredAppsSettingsTab: View {
             }
         }
         .padding(.vertical, 4)
+
+        Form {
+            Section {
+                HStack {
+                    Text("WindowSwitcher shortcuts stay native inside these apps (e.g. virtual machines).")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                    Spacer()
+                    Menu("Add…") {
+                        ForEach(runningApps.filter { !settingsStore.settings.foregroundTriggerExceptions.contains($0.bundleID) }) { app in
+                            Button(app.name) {
+                                settingsStore.settings.foregroundTriggerExceptions.append(app.bundleID)
+                            }
+                        }
+                    }
+                    .menuStyle(.borderedButton)
+                    .fixedSize()
+                }
+
+                if settingsStore.settings.foregroundTriggerExceptions.isEmpty {
+                    Text("No foreground exceptions")
+                        .foregroundStyle(.secondary)
+                } else {
+                    ForEach(settingsStore.settings.foregroundTriggerExceptions, id: \.self) { bundleID in
+                        HStack {
+                            Text(resolveAppInfo(bundleID: bundleID).name)
+                            Text(bundleID)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Remove") {
+                                settingsStore.settings.foregroundTriggerExceptions.removeAll { $0 == bundleID }
+                            }
+                            .buttonStyle(.borderless)
+                            .foregroundStyle(.red)
+                        }
+                    }
+                }
+            } header: {
+                Text("Foreground trigger exceptions")
+            }
+        }
         .onAppear {
             refreshRunningApps()
         }

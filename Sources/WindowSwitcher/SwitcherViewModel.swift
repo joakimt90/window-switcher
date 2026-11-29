@@ -17,6 +17,13 @@ final class SwitcherViewModel: ObservableObject {
     @Published var presentationMode: PresentationMode = .groupedWindows
     @Published var titleDisplay: TitleDisplay = .windowTitle
     @Published var showStateIndicators: Bool = true
+    @Published var hoverSelects: Bool = true
+    @Published var minimizedPlacement: MinimizedPlacement = .natural
+
+    /// Flat list with suspended windows sunk to the end when configured (C07).
+    var placedFlatWindows: [WindowItem] {
+        WindowSorter.applyMinimizedPlacement(orderedFlatWindows, placement: minimizedPlacement)
+    }
 
     /// Effective content scale; `.auto` (B05) adapts to the session's window count.
     var effectiveScale: CGFloat {
@@ -26,15 +33,15 @@ final class SwitcherViewModel: ObservableObject {
     /// Application Icons mode entries (B02): one per eligible app, most recent window first.
     var iconEntries: [AppColumn] { columns }
 
-    /// Titles mode entries (B03): the ordered flat window list.
-    var titleEntries: [WindowItem] { orderedFlatWindows }
+    /// Titles mode entries (B03): placed ordered flat window list.
+    var titleEntries: [WindowItem] { placedFlatWindows }
 
     var orderedFlatWindows: [WindowItem] {
         WindowSorter.flatWindows(from: windows, sortOrder: sortOrder)
     }
 
     var flatRows: [[WindowItem]] {
-        SwitcherLayoutGeometry.chunk(orderedFlatWindows, perRow: flatItemsPerRow)
+        SwitcherLayoutGeometry.chunk(placedFlatWindows, perRow: flatItemsPerRow)
     }
 
     var columns: [AppColumn] {
@@ -75,6 +82,8 @@ final class SwitcherViewModel: ObservableObject {
         self.presentationMode = settings.presentationMode
         self.titleDisplay = settings.titleDisplay
         self.showStateIndicators = settings.showStateIndicators
+        self.hoverSelects = settings.hoverSelectionEnabled
+        self.minimizedPlacement = settings.minimizedPlacement
         self.windows = windows
         self.groupByApp = settings.presentationMode.usesGroupedColumns
         self.maxStackRows = settings.maxStackRows
@@ -120,6 +129,8 @@ final class SwitcherViewModel: ObservableObject {
         self.presentationMode = settings.presentationMode
         self.titleDisplay = settings.titleDisplay
         self.showStateIndicators = settings.showStateIndicators
+        self.hoverSelects = settings.hoverSelectionEnabled
+        self.minimizedPlacement = settings.minimizedPlacement
         self.groupByApp = settings.presentationMode.usesGroupedColumns
         self.maxStackRows = settings.maxStackRows
         self.showMinimized = settings.showMinimized
@@ -182,6 +193,7 @@ final class SwitcherViewModel: ObservableObject {
     }
 
     func selectByHover(_ key: WindowKey) {
+        guard hoverSelects else { return } // C13 optional hover selection
         if selectedKey != key {
             selectedKey = key
         }

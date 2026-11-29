@@ -51,19 +51,19 @@ Baseline recorded 29 November 2026. Priorities and requirement IDs follow the co
 
 | ID | Priority | Status | Evidence and required acceptance |
 | --- | --- | --- | --- |
-| C01 | P0 | IMPLEMENTED, UNVERIFIED | Settings has two slots and selectable three/four finger swipes. Verify both saved slots and both gesture choices on candidate with Settings closed. |
-| C02 | P1 | MISSING | Settings stores global choices and slots. Verify migration preserves bindings, gesture and behavior, and overrides stay within their own sessions. |
-| C03 | P1 | MISSING | Settings renders two fixed slots. Verify add/remove and persistence up to nine, and reject enabled binding conflicts. |
-| C04 | P0 | MISSING | Discovery filters apps by exclusions and screens. Verify all/current/other app scope with distinct profiles. |
-| C05 | P0 | BLOCKED | Shares A05 Discovery dependency. Verify truthful current/all Space behavior after feasibility is established. |
-| C06 | P1 | PARTIAL | Global all/active display filter is tested. Verify per-profile scope and live multi-display results. |
-| C07 | P1 | PARTIAL | Settings exposes one minimized toggle. Verify each supported state and ordering option per profile. |
-| C08 | P0 | VERIFIED | Settings persistence and Discovery exclusion pass `testIgnoreListFilteringAndPersistence`. Retain this check through profile migration. |
-| C09 | P1 | MISSING | Existing list excludes results. Verify foreground trigger suppression and native input in a VM or remote session. |
-| C10 | P0 | IMPLEMENTED, UNVERIFIED | RP1 routing tests pass. Verify physical forward/reverse cycling, release commit and Escape. |
-| C11 | P0 | IMPLEMENTED, UNVERIFIED | Tests cover grouped/flat navigation and wrapping. Panel has pointer selection. Verify arrows, Return and click across wrapped rows. |
-| C12 | P1 | PARTIAL | Keep panel open exists as global Settings preference. Verify explicit activation/cancel and per-profile behavior after C02. |
-| C13 | P1 | PARTIAL | Panel implements hover selection. Verify enabling/disabling and click behavior under both choices. |
+| C01 | P0 | IMPLEMENTED, UNVERIFIED | Both keyboard slots and the gesture choice survive profile migration verbatim (`testTriggerProfileMigrationPreservesSavedBehavior`). Physical: both saved slots and both gestures with Settings closed. |
+| C02 | P1 | IMPLEMENTED, UNVERIFIED | `TriggerProfile` (trigger, enabled, app/window filters, Space & display scope, state inclusion, presentation/size/theme/release/hover overrides; nil = global defaults). Settings without stored profiles synthesize profiles from the saved slots/gesture (`resolvedTriggerProfiles`); `resolveSessionSettings` is pure and covered by `testProfileOverridesApplyToSessionSettings`. Physical: overrides stay inside their own sessions. |
+| C03 | P1 | IMPLEMENTED, UNVERIFIED | Expandable Controls list; add/remove keyboard profiles capped at nine (`TriggerProfileValidator.maxKeyboardProfiles`); duplicate enabled combos, shift-variant overlaps, duplicate gestures and the >9 overflow are rejected with visible errors, never silently reassigned (`testTriggerProfileValidatorRejectsConflicts`). Physical: add/remove and conflict UI. |
+| C04 | P0 | IMPLEMENTED, UNVERIFIED | `AppScope` (all/current/other vs frontmost pid) applied per profile through `WindowFilter` (`testAppScopeFilteringAllCurrentOther`). Physical: distinct profiles switch between scopes. |
+| C05 | P0 | BLOCKED | Shares A05 Discovery dependency. Space scope is limited to the current Space (+minimized) by the platform; see A05 feasibility record. |
+| C06 | P1 | IMPLEMENTED, UNVERIFIED | Per-profile `displayScope` applied at discovery plus all/current-display scopes (`testActiveDisplayScopeFiltering` retained). Physical: live multi-display results. |
+| C07 | P1 | IMPLEMENTED, UNVERIFIED | Per-profile inclusion of minimized/hidden/full-screen/windowless entries and suspended move-to-end ordering (`testMinimizedPlacementMovesSuspendedWindowsToEnd`, filter coverage in A/B tests). Physical: verify each state per profile. |
+| C08 | P0 | VERIFIED | Settings persistence and Discovery exclusion pass `testIgnoreListFilteringAndPersistence`. Retained through the profile migration. |
+| C09 | P1 | IMPLEMENTED, UNVERIFIED | `foregroundTriggerExceptions` (bundle IDs) suppress WindowSwitcher interception so shortcuts stay native (e.g. VMs); suppression is a HotkeyManager pass-through decision (`testForegroundExceptionSuppressesTriggerPassthrough`). Apps page exposes add/remove from running apps. Physical: VM or remote session. |
+| C10 | P0 | IMPLEMENTED, UNVERIFIED | RP1 routing tests pass (forward/reverse, release commit, Escape, state reset). Physical input remains open by owner direction (deprioritized ⌘Tab troubleshooting). |
+| C11 | P0 | IMPLEMENTED, UNVERIFIED | Tests cover grouped/flat navigation and wrapping; all four presentation modes navigate (B-batch tests). Physical: arrows, Return and click across wrapped rows. |
+| C12 | P1 | IMPLEMENTED, UNVERIFIED | Keep-panel-open exists globally and as a per-profile `releaseBehaviorOverride` applied to the live session. Physical: explicit activation/cancel per profile. |
+| C13 | P1 | IMPLEMENTED, UNVERIFIED | `hoverSelectionEnabled` global toggle plus per-profile override; hover selection no-ops when disabled (`selectByHover` gate). Physical: both choices with pointer movement and click. |
 | C14 | P2 | MISSING | No Vim, cursor-follow-focus or haptic settings established. Test each if approved. |
 
 ## D · Actions and search

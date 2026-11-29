@@ -181,6 +181,181 @@ enum TitleDisplay: String, Codable, CaseIterable, Equatable {
     }
 }
 
+/// A trigger binding for a profile: a keyboard combo or a trackpad gesture.
+enum ProfileTrigger: Codable, Equatable {
+    case keyboard(KeyCombo)
+    case gesture(TrackpadGesture)
+
+    var displayString: String {
+        switch self {
+        case .keyboard(let combo): return combo.displayString
+        case .gesture(let gesture): return gesture.label
+        }
+    }
+
+    var isKeyboard: Bool {
+        if case .keyboard = self { return true }
+        return false
+    }
+
+    var isGesture: Bool {
+        if case .gesture = self { return true }
+        return false
+    }
+}
+
+/// A named trigger with its own window filter, scope and optional presentation,
+/// size, theme, release-behaviour and hover overrides (C02). `nil` overrides use
+/// the global defaults so migrated profiles preserve saved behaviour exactly.
+struct TriggerProfile: Codable, Equatable, Identifiable {
+    var id: UUID
+    var name: String
+    var isEnabled: Bool = true
+    var trigger: ProfileTrigger
+    var appScope: AppScope = .all
+    var displayScope: DisplayScope = .allDisplays
+    var showMinimized: Bool?
+    var showHidden: Bool?
+    var showFullscreen: Bool?
+    var includeWindowlessApps: Bool?
+    var minimizedPlacement: MinimizedPlacement?
+    var presentationOverride: PresentationMode?
+    var sizeOverride: SwitcherPanelSize?
+    var themeOverride: SwitcherAppearance?
+    var releaseBehaviorOverride: ModifierReleaseBehavior?
+    var hoverSelectOverride: Bool?
+
+    init(
+        id: UUID = UUID(),
+        name: String,
+        isEnabled: Bool = true,
+        trigger: ProfileTrigger,
+        appScope: AppScope = .all,
+        displayScope: DisplayScope = .allDisplays,
+        showMinimized: Bool? = nil,
+        showHidden: Bool? = nil,
+        showFullscreen: Bool? = nil,
+        includeWindowlessApps: Bool? = nil,
+        minimizedPlacement: MinimizedPlacement? = nil,
+        presentationOverride: PresentationMode? = nil,
+        sizeOverride: SwitcherPanelSize? = nil,
+        themeOverride: SwitcherAppearance? = nil,
+        releaseBehaviorOverride: ModifierReleaseBehavior? = nil,
+        hoverSelectOverride: Bool? = nil
+    ) {
+        self.id = id
+        self.name = name
+        self.isEnabled = isEnabled
+        self.trigger = trigger
+        self.appScope = appScope
+        self.displayScope = displayScope
+        self.showMinimized = showMinimized
+        self.showHidden = showHidden
+        self.showFullscreen = showFullscreen
+        self.includeWindowlessApps = includeWindowlessApps
+        self.minimizedPlacement = minimizedPlacement
+        self.presentationOverride = presentationOverride
+        self.sizeOverride = sizeOverride
+        self.themeOverride = themeOverride
+        self.releaseBehaviorOverride = releaseBehaviorOverride
+        self.hoverSelectOverride = hoverSelectOverride
+    }
+}
+
+extension TriggerProfile {
+    /// Builds the profiles that reproduce the pre-profile saved behaviour (C02):
+    /// one keyboard profile per configured slot plus the single gesture choice.
+    static func migratedProfiles(from settings: SwitcherSettings) -> [TriggerProfile] {
+        var profiles: [TriggerProfile] = []
+        if let slot1 = settings.shortcutSlot1?.keyCombo {
+            profiles.append(TriggerProfile(name: "Shortcut 1", trigger: .keyboard(slot1)))
+        }
+        if let slot2 = settings.shortcutSlot2?.keyCombo {
+            profiles.append(TriggerProfile(name: "Shortcut 2", trigger: .keyboard(slot2)))
+        }
+        if settings.trackpadGesture != .disabled {
+            profiles.append(TriggerProfile(name: "Gesture", trigger: .gesture(settings.trackpadGesture)))
+        }
+        return profiles
+    }
+
+    /// Applies this profile's overrides onto global settings for a session.
+    func resolveSessionSettings(global: SwitcherSettings) -> SwitcherSettings {
+        var session = global
+        session.displayScope = displayScope
+        session.showMinimized = showMinimized ?? global.showMinimized
+        session.showHiddenWindows = showHidden ?? global.showHiddenWindows
+        session.showFullscreenWindows = showFullscreen ?? global.showFullscreenWindows
+        session.showWindowlessApps = includeWindowlessApps ?? global.showWindowlessApps
+        session.minimizedPlacement = minimizedPlacement ?? global.minimizedPlacement
+        session.presentationMode = presentationOverride ?? global.presentationMode
+        session.panelSize = sizeOverride ?? global.panelSize
+        session.appearance = themeOverride ?? global.appearance
+        session.modifierReleaseBehavior = releaseBehaviorOverride ?? global.modifierReleaseBehavior
+        session.hoverSelectionEnabled = hoverSelectOverride ?? global.hoverSelectionEnabled
+        session.groupByApp = session.presentationMode.usesGroupedColumns
+        return session
+    }
+}
+
+/// Rejects ambiguous or duplicate enabled bindings instead of silently
+/// reassigning shortcuts (C03). Disabled profiles never conflict.
+enum TriggerProfileValidator {
+    static let maxKeyboardProfiles = 9
+
+    enum ProfileIssue: Equatable {
+        case duplicateBinding
+        case tooManyKeyboardProfiles
+        case ambiguousGesture
+    }
+
+    static func issues(in profiles: [TriggerProfile]) -> [UUID: ProfileIssue] {
+        var result: [UUID: ProfileIssue] = [:]
+        let enabled = profiles.filter(\.isEnabled)
+
+        var keyboardGroups: [String: [UUID]] = [:]
+        var keyboardCount = 0
+        var gestureSeen = Set<TrackpadGesture>()
+
+        for profile in enabled {
+            switch profile.trigger {
+            case .keyboard(let combo):
+                keyboardCount += 1
+                // Shift variants share a binding (Shift is the reverse-cycle modifier).
+                let signature = "\(combo.keyCode)|\(combo.modifiers.withoutShift.rawValue)"
+                keyboardGroups[signature, default: []].append(profile.id)
+            case .gesture(let gesture):
+                if !gestureSeen.insert(gesture).inserted {
+                    result[profile.id] = .ambiguousGesture
+                }
+            }
+        }
+
+        if keyboardCount > maxKeyboardProfiles {
+            for profile in enabled where profile.trigger.isKeyboard {
+                result[profile.id, default: .tooManyKeyboardProfiles] = .tooManyKeyboardProfiles
+            }
+        }
+        for (_, ids) in keyboardGroups where ids.count > 1 {
+            for id in ids {
+                result[id] = .duplicateBinding
+            }
+        }
+        return result
+    }
+}
+
+/// Common display name for profile override option sets.
+protocol ProfileOverrideOption {
+    var label: String { get }
+}
+
+extension MinimizedPlacement: ProfileOverrideOption {}
+extension PresentationMode: ProfileOverrideOption {}
+extension SwitcherPanelSize: ProfileOverrideOption {}
+extension SwitcherAppearance: ProfileOverrideOption {}
+extension ModifierReleaseBehavior: ProfileOverrideOption {}
+
 /// Persisted user configuration for WindowSwitcher (stored in UserDefaults).
 struct SwitcherSettings: Codable, Equatable {
     var groupByApp: Bool = true
@@ -201,8 +376,38 @@ struct SwitcherSettings: Codable, Equatable {
     var displayPlacement: DisplayPlacement = .activeDisplay
     var titleDisplay: TitleDisplay = .windowTitle
     var showStateIndicators: Bool = true
+    var showHiddenWindows: Bool = true
+    var showFullscreenWindows: Bool = true
+    var hoverSelectionEnabled: Bool = true
+    var foregroundTriggerExceptions: [String] = []
+    var triggerProfiles: [TriggerProfile]? = nil
 
     static let `default` = SwitcherSettings()
+
+    /// Stored profiles when present; otherwise profiles synthesised from the
+    /// pre-profile slots and gesture so saved behaviour is preserved (C02).
+    var resolvedTriggerProfiles: [TriggerProfile] {
+        triggerProfiles ?? TriggerProfile.migratedProfiles(from: self)
+    }
+
+    /// Combos of enabled keyboard profiles, as consumed by the event tap.
+    var activeKeyboardBindings: [ShortcutBinding] {
+        resolvedTriggerProfiles
+            .filter { $0.isEnabled && $0.trigger.isKeyboard }
+            .compactMap { profile in
+                if case .keyboard(let combo) = profile.trigger {
+                    return ShortcutBinding(trigger: .keyCombo(combo), action: .showSwitcher)
+                }
+                return nil
+            }
+    }
+
+    /// The first enabled gesture profile, if any.
+    var activeGestureProfile: TriggerProfile? {
+        resolvedTriggerProfiles.first { profile in
+            profile.isEnabled && (profile.trigger.isGesture)
+        }
+    }
 
     var activeShortcuts: [ShortcutBinding] {
         [shortcutSlot1, shortcutSlot2].compactMap { $0 }
@@ -227,6 +432,11 @@ struct SwitcherSettings: Codable, Equatable {
         case displayPlacement
         case titleDisplay
         case showStateIndicators
+        case showHiddenWindows
+        case showFullscreenWindows
+        case hoverSelectionEnabled
+        case foregroundTriggerExceptions
+        case triggerProfiles
     }
 
     init(
@@ -247,7 +457,12 @@ struct SwitcherSettings: Codable, Equatable {
         presentationMode: PresentationMode = .groupedWindows,
         displayPlacement: DisplayPlacement = .activeDisplay,
         titleDisplay: TitleDisplay = .windowTitle,
-        showStateIndicators: Bool = true
+        showStateIndicators: Bool = true,
+        showHiddenWindows: Bool = true,
+        showFullscreenWindows: Bool = true,
+        hoverSelectionEnabled: Bool = true,
+        foregroundTriggerExceptions: [String] = [],
+        triggerProfiles: [TriggerProfile]? = nil
     ) {
         self.groupByApp = groupByApp
         self.maxStackRows = max(1, maxStackRows)
@@ -267,6 +482,11 @@ struct SwitcherSettings: Codable, Equatable {
         self.displayPlacement = displayPlacement
         self.titleDisplay = titleDisplay
         self.showStateIndicators = showStateIndicators
+        self.showHiddenWindows = showHiddenWindows
+        self.showFullscreenWindows = showFullscreenWindows
+        self.hoverSelectionEnabled = hoverSelectionEnabled
+        self.foregroundTriggerExceptions = foregroundTriggerExceptions
+        self.triggerProfiles = triggerProfiles
     }
 
     init(from decoder: Decoder) throws {
@@ -302,6 +522,11 @@ struct SwitcherSettings: Codable, Equatable {
         self.displayPlacement = (try? container.decode(DisplayPlacement.self, forKey: .displayPlacement)) ?? defaults.displayPlacement
         self.titleDisplay = (try? container.decode(TitleDisplay.self, forKey: .titleDisplay)) ?? defaults.titleDisplay
         self.showStateIndicators = try container.decodeIfPresent(Bool.self, forKey: .showStateIndicators) ?? defaults.showStateIndicators
+        self.showHiddenWindows = try container.decodeIfPresent(Bool.self, forKey: .showHiddenWindows) ?? defaults.showHiddenWindows
+        self.showFullscreenWindows = try container.decodeIfPresent(Bool.self, forKey: .showFullscreenWindows) ?? defaults.showFullscreenWindows
+        self.hoverSelectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .hoverSelectionEnabled) ?? defaults.hoverSelectionEnabled
+        self.foregroundTriggerExceptions = try container.decodeIfPresent([String].self, forKey: .foregroundTriggerExceptions) ?? defaults.foregroundTriggerExceptions
+        self.triggerProfiles = try? container.decodeIfPresent([TriggerProfile].self, forKey: .triggerProfiles)
     }
 }
 

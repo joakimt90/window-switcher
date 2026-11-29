@@ -34,6 +34,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private var cancellables: Set<AnyCancellable> = []
     private var permissionPollTimer: Timer?
+    /// Profile driving the visible session; governs release behaviour overrides (C02).
+    private var activeProfile: TriggerProfile?
 
     static func main() {
         let app = NSApplication.shared
@@ -50,7 +52,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         wireCallbacks()
         observeSettings()
 
-        hotkeyManager.updateBindings(settingsStore.settings.activeShortcuts)
+        hotkeyManager.updateBindings(settingsStore.settings.activeKeyboardBindings)
 
         permissionsController.onPermissionGranted = { [weak self] in
             self?.activatePrivilegedSubsystems()
@@ -130,17 +132,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func wireCallbacks() {
         gestureManager.onSwipe = { [weak self] direction in
-            self?.handleShortcutTrigger(backward: direction == .down)
+            self?.handleGestureTrigger(backward: direction == .down)
         }
-        hotkeyManager.onActivateOrCycle = { [weak self] backward in
-            self?.handleShortcutTrigger(backward: backward)
+        hotkeyManager.onActivateOrCycle = { [weak self] backward, combo in
+            self?.handleKeyboardTrigger(combo: combo, backward: backward)
         }
         hotkeyManager.onNavigate = { [weak self] direction in
             self?.viewModel.navigate(direction)
         }
         hotkeyManager.onModifiersReleased = { [weak self] in
             guard let self else { return }
-            if self.settingsStore.settings.modifierReleaseBehavior == .switchToSelected {
+            let behavior = self.activeProfile?.releaseBehaviorOverride
+                ?? self.settingsStore.settings.modifierReleaseBehavior
+            if behavior == .switchToSelected {
                 self.commitCurrentSelection()
             }
         }
@@ -150,6 +154,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         hotkeyManager.onCancel = { [weak self] in
             self?.cancelSwitcher()
         }
+        hotkeyManager.isTriggerSuppressed = { [weak self] in
+            guard let self else { return false }
+            let exceptions = self.settingsStore.settings.foregroundTriggerExceptions
+            guard !exceptions.isEmpty else { return false }
+            return NSWorkspace.shared.frontmostApplication?.bundleIdentifier.map { exceptions.contains($0) } ?? false
+        }
     }
 
     private func observeSettings() {
@@ -157,7 +167,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] newSettings in
                 guard let self else { return }
-                self.hotkeyManager.updateBindings(newSettings.activeShortcuts)
+                self.hotkeyManager.updateBindings(newSettings.activeKeyboardBindings)
                 self.updateGestureCapture(for: newSettings)
                 self.viewModel.applySettings(newSettings)
                 let currentScreen = self.windowStore.activeDisplayScreen()
@@ -239,26 +249,61 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
     }
 
-    private func handleShortcutTrigger(backward: Bool) {
-        if !panelController.isVisible {
-            let settings = settingsStore.settings
-            let windows = windowStore.fetchWindows(
-                includeMinimized: settings.showMinimized,
-                ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
-                scope: settings.displayScope,
-                includeWindowlessApps: settings.showWindowlessApps
-            )
-            guard !windows.isEmpty else { return }
-
-            let screen = sessionScreen()
-            let maxWidth = max(260, (screen?.visibleFrame.width ?? 1200) - SwitcherLayoutGeometry.screenMargin * 2)
-            viewModel.load(windows: windows, settings: settings, backward: backward)
-            viewModel.updateLayoutBounds(maxPanelWidth: maxWidth)
-            hotkeyManager.isSwitcherActive = true
-            panelController.show(on: screen, appearance: settings.appearance)
-        } else {
-            viewModel.navigate(backward ? .tabBackward : .tabForward)
+    private func handleKeyboardTrigger(combo: KeyCombo, backward: Bool) {
+        let settings = settingsStore.settings
+        let profile = settings.resolvedTriggerProfiles.first { candidate in
+            guard candidate.isEnabled else { return false }
+            if case .keyboard(let candidateCombo) = candidate.trigger {
+                return candidateCombo.keyCode == combo.keyCode
+                    && candidateCombo.modifiers.withoutShift == combo.modifiers.withoutShift
+            }
+            return false
         }
+        beginSession(with: profile, backward: backward)
+    }
+
+    private func handleGestureTrigger(backward: Bool) {
+        beginSession(with: settingsStore.settings.activeGestureProfile, backward: backward)
+    }
+
+    /// Opens a session governed by the triggering profile (C02): profile filters,
+    /// scopes and overrides apply; absent overrides use global defaults.
+    private func beginSession(with profile: TriggerProfile?, backward: Bool) {
+        guard !panelController.isVisible else {
+            viewModel.navigate(backward ? .tabBackward : .tabForward)
+            return
+        }
+
+        let settings = profile?.resolveSessionSettings(global: settingsStore.settings)
+            ?? settingsStore.settings
+        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        var windows = windowStore.fetchWindows(
+            includeMinimized: true,
+            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
+            scope: .allDisplays,
+            includeWindowlessApps: settings.showWindowlessApps
+        )
+        // Profile-level inclusion and app-scope rules (C04/C06/C07) in the pure layer.
+        windows = WindowFilter.filter(
+            windows,
+            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
+            scope: settings.displayScope,
+            activeDisplayID: settings.displayScope == .activeDisplay ? windowStore.activeDisplayID() : nil,
+            appScope: profile?.appScope ?? .all,
+            frontmostPID: frontPID,
+            includeMinimized: settings.showMinimized,
+            includeHidden: settings.showHiddenWindows,
+            includeFullscreen: settings.showFullscreenWindows
+        )
+        guard !windows.isEmpty else { return }
+
+        activeProfile = profile
+        let screen = sessionScreen()
+        let maxWidth = max(260, (screen?.visibleFrame.width ?? 1200) - SwitcherLayoutGeometry.screenMargin * 2)
+        viewModel.load(windows: windows, settings: settings, backward: backward)
+        viewModel.updateLayoutBounds(maxPanelWidth: maxWidth)
+        hotkeyManager.isSwitcherActive = true
+        panelController.show(on: screen, appearance: settings.appearance)
     }
 
     private func commitCurrentSelection() {
@@ -282,6 +327,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
     private func closeSwitcher() {
         hotkeyManager.isSwitcherActive = false
+        activeProfile = nil
         panelController.hide()
     }
 

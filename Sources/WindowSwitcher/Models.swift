@@ -92,7 +92,10 @@ enum WindowFilter {
         scope: DisplayScope = .allDisplays,
         activeDisplayID: CGDirectDisplayID? = nil,
         appScope: AppScope = .all,
-        frontmostPID: pid_t? = nil
+        frontmostPID: pid_t? = nil,
+        includeMinimized: Bool = true,
+        includeHidden: Bool = true,
+        includeFullscreen: Bool = true
     ) -> [WindowItem] {
         let ignoredSet = Set(ignoredBundleIdentifiers)
         return windows.filter { item in
@@ -100,6 +103,15 @@ enum WindowFilter {
                 return false
             }
             if scope == .activeDisplay, let activeDisplayID, item.displayID != activeDisplayID {
+                return false
+            }
+            if !includeMinimized && item.isMinimized {
+                return false
+            }
+            if !includeHidden && item.isHidden {
+                return false
+            }
+            if !includeFullscreen && item.isFullScreen {
                 return false
             }
             switch appScope {
