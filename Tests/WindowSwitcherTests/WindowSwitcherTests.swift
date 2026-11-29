@@ -880,25 +880,6 @@ final class WindowSwitcherTests: XCTestCase {
         XCTAssertNil(vm.selectedWindow)
     }
 
-    /// Fix 5: removeWindow drops the target and recovers the selection against
-    /// the remaining visible set.
-    func testRemoveWindowRecoversSelection() {
-        let vm = SwitcherViewModel()
-        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "Alpha", rank: 0)
-        let w2 = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "Beta", rank: 1)
-        vm.load(windows: [w1, w2], settings: .default, backward: false)
-        vm.selectedKey = w2.key
-
-        vm.removeWindow(w2.key)
-        XCTAssertFalse(vm.windows.contains { $0.key == w2.key })
-        XCTAssertEqual(vm.selectedWindow?.key, w1.key)
-
-        // Removing the last window empties the session cleanly.
-        vm.removeWindow(w1.key)
-        XCTAssertTrue(vm.searchFilteredWindows.isEmpty)
-        XCTAssertNil(vm.selectedWindow)
-    }
-
     /// Fix 2: duplicate action keycodes are ambiguous and rejected in validation.
     func testActionBindingValidatorFlagsDuplicateKeycodes() {
         XCTAssertEqual(WindowActionBindingValidator.issues(in: WindowAction.defaultBindings), [:])
@@ -963,5 +944,34 @@ final class WindowSwitcherTests: XCTestCase {
             frontmostPID: 100
         )
         XCTAssertTrue(afterAction.isEmpty)
+
+        // An app-level action may change macOS's frontmost PID. The session
+        // still uses the PID captured when it opened.
+        let afterFocusChanged = SessionFilter.apply(
+            profile: profile,
+            global: global,
+            discovered: [front, hiddenOther, otherApp],
+            activeDisplayID: nil,
+            frontmostPID: 100
+        )
+        XCTAssertEqual(afterFocusChanged.map(\.key), [front.key])
+        let wrongLivePID = SessionFilter.apply(
+            profile: profile,
+            global: global,
+            discovered: [front, hiddenOther, otherApp],
+            activeDisplayID: nil,
+            frontmostPID: 200
+        )
+        XCTAssertEqual(wrongLivePID.map(\.key), [otherApp.key])
+
+        profile.appScope = .otherApps
+        let otherAppsAfterFocusChanged = SessionFilter.apply(
+            profile: profile,
+            global: global,
+            discovered: [front, hiddenOther, otherApp],
+            activeDisplayID: nil,
+            frontmostPID: 100
+        )
+        XCTAssertEqual(otherAppsAfterFocusChanged.map(\.key), [otherApp.key])
     }
 }

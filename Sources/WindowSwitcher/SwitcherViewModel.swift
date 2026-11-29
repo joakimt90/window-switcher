@@ -231,13 +231,6 @@ final class SwitcherViewModel: ObservableObject {
         }
     }
 
-    /// Optimistically removes a window from the visible session (async close/quit)
-    /// and recovers the selection against the remaining visible set (D06 fix 5).
-    func removeWindow(_ key: WindowKey) {
-        windows.removeAll { $0.key == key }
-        sanitizeSelection()
-    }
-
     func selectByHover(_ key: WindowKey) {
         guard hoverSelects else { return } // C13 optional hover selection
         if selectedKey != key {

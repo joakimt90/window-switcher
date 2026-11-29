@@ -39,6 +39,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private var permissionPollTimer: Timer?
     /// Profile driving the visible session; governs release behaviour overrides (C02).
     private var activeProfile: TriggerProfile?
+    private var sessionFrontmostPID: pid_t?
+    private var sessionActiveDisplayID: CGDirectDisplayID?
+    private var activeSessionID: UUID?
 
     static func main() {
         let app = NSApplication.shared
@@ -301,7 +304,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let settings = profile?.resolveSessionSettings(global: settingsStore.settings)
             ?? settingsStore.settings
-        var windows = SessionFilter.apply(
+        let frontmostPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
+        let activeDisplayID = windowStore.activeDisplayID()
+        let windows = SessionFilter.apply(
             profile: profile,
             global: settingsStore.settings,
             discovered: windowStore.fetchWindows(
@@ -310,12 +315,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 scope: .allDisplays,
                 includeWindowlessApps: settings.showWindowlessApps
             ),
-            activeDisplayID: windowStore.activeDisplayID(),
-            frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier
+            activeDisplayID: activeDisplayID,
+            frontmostPID: frontmostPID
         )
         guard !windows.isEmpty else { return }
 
         activeProfile = profile
+        sessionFrontmostPID = frontmostPID
+        sessionActiveDisplayID = activeDisplayID
+        activeSessionID = UUID()
         let screen = sessionScreen()
         let maxWidth = max(260, (screen?.visibleFrame.width ?? 1200) - SwitcherLayoutGeometry.screenMargin * 2)
         viewModel.load(windows: windows, settings: settings, backward: backward)
@@ -358,15 +366,36 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             return
         }
 
-        // Close/quit complete asynchronously: remove the target from the visible
-        // session optimistically so selection recovery never keeps a stale target.
+        // AX press and terminate acknowledge a request, not completion. Keep the
+        // target visible until discovery confirms it is gone (a save dialog may
+        // leave the window and app alive).
         if action == .close || action == .quitApp {
-            viewModel.removeWindow(item.key)
+            guard let sessionID = activeSessionID else { return }
+            verifyActionCompletion(for: item.key, action: action, sessionID: sessionID, attempt: 0)
+            return
         }
 
         refreshSession()
         if viewModel.searchFilteredWindows.isEmpty {
             closeSwitcher()
+        }
+    }
+
+    private func verifyActionCompletion(
+        for key: WindowKey, action: WindowAction, sessionID: UUID, attempt: Int
+    ) {
+        let delays: [TimeInterval] = [0.2, 0.7, 1.6]
+        guard attempt < delays.count else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + delays[attempt]) { [weak self] in
+            guard let self, self.activeSessionID == sessionID, self.panelController.isVisible else { return }
+            self.refreshSession()
+            if !self.viewModel.windows.contains(where: { $0.key == key }) {
+                if self.viewModel.searchFilteredWindows.isEmpty { self.closeSwitcher() }
+            } else if attempt + 1 < delays.count {
+                self.verifyActionCompletion(for: key, action: action, sessionID: sessionID, attempt: attempt + 1)
+            } else {
+                self.viewModel.showStatus("\(action.label): waiting for application")
+            }
         }
     }
 
@@ -385,8 +414,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 scope: .allDisplays,
                 includeWindowlessApps: settings.showWindowlessApps
             ),
-            activeDisplayID: windowStore.activeDisplayID(),
-            frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier
+            activeDisplayID: sessionActiveDisplayID,
+            frontmostPID: sessionFrontmostPID
         )
         viewModel.windows = windows
         viewModel.sanitizeSelection()
@@ -400,6 +429,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     private func closeSwitcher() {
         hotkeyManager.isSwitcherActive = false
         activeProfile = nil
+        sessionFrontmostPID = nil
+        sessionActiveDisplayID = nil
+        activeSessionID = nil
         panelController.hide()
     }
 
