@@ -422,4 +422,108 @@ final class WindowSwitcherTests: XCTestCase {
         let downInStack = SwitcherNavigation.moveVertical(current: backToCol1, windows: windows, groupByApp: true, down: true)
         XCTAssertEqual(downInStack, w3.key)
     }
+
+    // MARK: - Batch A: Coverage & Reliability
+
+    func testWindowStateFlagsDefaultToFalseAndCarryThrough() {
+        let base = makeWindow(pid: 9, wid: 90, app: "Notes", title: "N", rank: 0)
+        XCTAssertFalse(base.isHidden)
+        XCTAssertFalse(base.isFullScreen)
+        XCTAssertFalse(base.isAppOnly)
+
+        let hidden = WindowItem(
+            key: base.key, pid: base.pid, appName: base.appName, bundleIdentifier: base.bundleIdentifier,
+            appIcon: nil, title: "N", windowID: 90, displayID: 1, isMinimized: false,
+            isHidden: true, isFullScreen: true, mruRank: 0, axElement: nil
+        )
+        XCTAssertTrue(hidden.isHidden)
+        XCTAssertTrue(hidden.isFullScreen)
+    }
+
+    func testAppScopeFilteringAllCurrentOther() {
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "S1", rank: 0)
+        let w2 = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "X1", rank: 1)
+        let w3 = makeWindow(pid: 1, wid: 11, app: "Safari", title: "S2", rank: 2)
+        let windows = [w1, w2, w3]
+        let frontPID: pid_t = 1
+
+        let all = WindowFilter.filter(windows, ignoredBundleIdentifiers: [], appScope: .all, frontmostPID: frontPID)
+        XCTAssertEqual(Set(all.map(\.key)), Set(windows.map(\.key)))
+
+        let current = WindowFilter.filter(windows, ignoredBundleIdentifiers: [], appScope: .currentApp, frontmostPID: frontPID)
+        XCTAssertEqual(current.map(\.key), [w1.key, w3.key])
+
+        let other = WindowFilter.filter(windows, ignoredBundleIdentifiers: [], appScope: .otherApps, frontmostPID: frontPID)
+        XCTAssertEqual(other.map(\.key), [w2.key])
+
+        // No known frontmost app: every scope degrades to the unfiltered set.
+        let degraded = WindowFilter.filter(windows, ignoredBundleIdentifiers: [], appScope: .currentApp, frontmostPID: nil)
+        XCTAssertEqual(degraded.count, 3)
+    }
+
+    func testWindowlessAppOnlyEntriesAreDistinctAndDeduplicated() {
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "S1", rank: 0)
+        let apps: [SwitcherCoverage.WindowlessAppCandidate] = [
+            .init(pid: 1, appName: "Safari", bundleIdentifier: "com.apple.Safari", launchDate: nil, appIcon: nil),
+            .init(pid: 2, appName: "Calculator", bundleIdentifier: "com.apple.calculator", launchDate: nil, appIcon: nil),
+            .init(pid: 3, appName: "Stocks", bundleIdentifier: "com.apple.stocks", launchDate: nil, appIcon: nil),
+            .init(pid: 3, appName: "Stocks", bundleIdentifier: "com.apple.stocks", launchDate: nil, appIcon: nil)
+        ]
+
+        let entries = SwitcherCoverage.appOnlyEntries(apps: apps, windows: [w1])
+        XCTAssertEqual(entries.count, 2) // Safari has windows; Stocks duplicate is collapsed
+        XCTAssertTrue(entries.allSatisfy(\.isAppOnly))
+        XCTAssertTrue(entries.allSatisfy { $0.windowID == 0 })
+        XCTAssertTrue(entries.allSatisfy { $0.axElement == nil })
+        XCTAssertEqual(entries.map(\.appName).sorted(), ["Calculator", "Stocks"])
+
+        let withIgnore = SwitcherCoverage.appOnlyEntries(
+            apps: apps, windows: [w1],
+            ignoredBundleIdentifiers: ["com.apple.calculator"]
+        )
+        XCTAssertEqual(withIgnore.map(\.appName), ["Stocks"])
+    }
+
+    func testMinimizedPlacementMovesSuspendedWindowsToEnd() {
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "S1", rank: 0)
+        let w2 = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "X1", rank: 1)
+        let w3 = makeWindow(pid: 3, wid: 30, app: "Finder", title: "F1", rank: 2)
+        let hidden = WindowItem(
+            key: WindowKey(pid: 4, windowID: 40), pid: 4, appName: "Mail", bundleIdentifier: "com.apple.mail",
+            appIcon: nil, title: "M", windowID: 40, displayID: 1, isMinimized: false,
+            isHidden: true, mruRank: 3, axElement: nil
+        )
+        let windows = [w1, w2, w3, hidden]
+
+        XCTAssertEqual(WindowSorter.applyMinimizedPlacement(windows, placement: .natural), windows)
+
+        let moved = WindowSorter.applyMinimizedPlacement(windows, placement: .moveToEnd)
+        XCTAssertEqual(moved.map(\.key), [w1.key, w2.key, w3.key, hidden.key])
+        XCTAssertFalse(moved[0].isHidden)
+        XCTAssertTrue(moved.last!.isHidden)
+    }
+
+    func testStaleSelectionFallsBackAndSanitizes() {
+        let vm = SwitcherViewModel()
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "S1", rank: 0)
+        let w2 = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "X1", rank: 1)
+        let w3 = makeWindow(pid: 3, wid: 30, app: "Finder", title: "F1", rank: 2)
+        vm.load(windows: [w1, w2, w3], settings: .default, backward: false)
+        vm.selectedKey = w3.key
+        XCTAssertEqual(vm.selectedWindow?.key, w3.key)
+
+        // w3 closes mid-session: the dead key must yield a valid fallback, then sanitize away.
+        vm.windows = [w1, w2]
+        XCTAssertEqual(vm.selectedWindow?.key, w1.key) // safe fallback, not a dead reference
+
+        vm.sanitizeSelection()
+        XCTAssertEqual(vm.selectedKey, w1.key)
+        XCTAssertEqual(vm.selectedWindow?.key, w1.key)
+
+        // Valid selection survives a refresh untouched.
+        vm.selectedKey = w2.key
+        vm.windows = [w2, w1]
+        vm.sanitizeSelection()
+        XCTAssertEqual(vm.selectedKey, w2.key)
+    }
 }

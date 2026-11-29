@@ -9,7 +9,7 @@ struct WindowKey: Hashable {
     let windowID: CGWindowID
 }
 
-/// Snapshot of a single open or minimized window.
+/// Snapshot of a single open or minimized window (or an app-level entry with no eligible windows).
 struct WindowItem: Identifiable {
     let key: WindowKey
     let pid: pid_t
@@ -21,6 +21,9 @@ struct WindowItem: Identifiable {
     let windowID: CGWindowID
     let displayID: CGDirectDisplayID
     let isMinimized: Bool
+    let isHidden: Bool
+    let isFullScreen: Bool
+    let isAppOnly: Bool
     var mruRank: Int
     let axElement: AXUIElement?
 
@@ -37,6 +40,9 @@ struct WindowItem: Identifiable {
         windowID: CGWindowID,
         displayID: CGDirectDisplayID,
         isMinimized: Bool,
+        isHidden: Bool = false,
+        isFullScreen: Bool = false,
+        isAppOnly: Bool = false,
         mruRank: Int,
         axElement: AXUIElement?
     ) {
@@ -50,8 +56,18 @@ struct WindowItem: Identifiable {
         self.windowID = windowID
         self.displayID = displayID
         self.isMinimized = isMinimized
+        self.isHidden = isHidden
+        self.isFullScreen = isFullScreen
+        self.isAppOnly = isAppOnly
         self.mruRank = mruRank
         self.axElement = axElement
+    }
+}
+
+/// Window equality is keyed identity: the same pid + window ID is the same window.
+extension WindowItem: Equatable {
+    static func == (lhs: WindowItem, rhs: WindowItem) -> Bool {
+        lhs.key == rhs.key
     }
 }
 
@@ -68,13 +84,15 @@ struct AppColumn: Identifiable {
     var id: pid_t { pid }
 }
 
-/// Pure filtering helpers for ignore list and display scope.
+/// Pure filtering helpers for ignore list, display scope and trigger-profile app scope.
 enum WindowFilter {
     static func filter(
         _ windows: [WindowItem],
         ignoredBundleIdentifiers: [String],
         scope: DisplayScope = .allDisplays,
-        activeDisplayID: CGDirectDisplayID? = nil
+        activeDisplayID: CGDirectDisplayID? = nil,
+        appScope: AppScope = .all,
+        frontmostPID: pid_t? = nil
     ) -> [WindowItem] {
         let ignoredSet = Set(ignoredBundleIdentifiers)
         return windows.filter { item in
@@ -84,13 +102,80 @@ enum WindowFilter {
             if scope == .activeDisplay, let activeDisplayID, item.displayID != activeDisplayID {
                 return false
             }
+            switch appScope {
+            case .all:
+                break
+            case .currentApp:
+                if let frontmostPID, item.pid != frontmostPID { return false }
+            case .otherApps:
+                if let frontmostPID, item.pid == frontmostPID { return false }
+            }
             return true
         }
     }
 }
 
+/// Optional ordering rule that sinks minimized windows to the end of an ordered list
+/// while preserving recent-use order inside each group. Implemented on WindowSorter below.
+
+/// Builds distinct application-level entries for eligible regular apps that expose
+/// no discoverable windows (A08). Entries are clearly marked with `isAppOnly` so
+/// presentation and activation can treat them differently from real windows.
+enum SwitcherCoverage {
+    struct WindowlessAppCandidate: Equatable {
+        let pid: pid_t
+        let appName: String
+        let bundleIdentifier: String?
+        let launchDate: Date?
+        let appIcon: NSImage?
+    }
+
+    static func appOnlyEntries(
+        apps: [WindowlessAppCandidate],
+        windows: [WindowItem],
+        ignoredBundleIdentifiers: [String] = []
+    ) -> [WindowItem] {
+        let ignoredSet = Set(ignoredBundleIdentifiers)
+        let pidsWithWindows = Set(windows.map(\.pid))
+        var seenPIDs = Set(windows.map(\.pid))
+        var entries: [WindowItem] = []
+        for app in apps {
+            guard !seenPIDs.contains(app.pid), !pidsWithWindows.contains(app.pid) else { continue }
+            if let bid = app.bundleIdentifier, ignoredSet.contains(bid) { continue }
+            seenPIDs.insert(app.pid)
+            entries.append(
+                WindowItem(
+                    key: WindowKey(pid: app.pid, windowID: 0),
+                    pid: app.pid,
+                    appName: app.appName,
+                    bundleIdentifier: app.bundleIdentifier,
+                    launchDate: app.launchDate,
+                    appIcon: app.appIcon,
+                    title: app.appName,
+                    windowID: 0,
+                    displayID: 0,
+                    isMinimized: false,
+                    isAppOnly: true,
+                    mruRank: Int.max,
+                    axElement: nil
+                )
+            )
+        }
+        return entries
+    }
+}
+
 /// Pure sorting helpers for both grouped columns and flat window lists.
 enum WindowSorter {
+    /// Sinks minimized and hidden windows to the end while preserving recent-use
+    /// order inside each group (C07 move-to-end placement).
+    static func applyMinimizedPlacement(_ windows: [WindowItem], placement: MinimizedPlacement) -> [WindowItem] {
+        guard placement == .moveToEnd else { return windows }
+        let normal = windows.filter { !$0.isMinimized && !$0.isHidden }
+        let suspended = windows.filter { $0.isMinimized || $0.isHidden }
+        return normal + suspended
+    }
+
     static func columns(from windows: [WindowItem], sortOrder: AppSortOrder = .lastUsed) -> [AppColumn] {
         var grouped: [pid_t: [WindowItem]] = [:]
         for win in windows.sorted(by: { $0.mruRank < $1.mruRank }) {

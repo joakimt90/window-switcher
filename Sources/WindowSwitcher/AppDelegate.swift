@@ -170,6 +170,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                         scope: newSettings.displayScope
                     )
                     self.viewModel.windows = windows
+                    self.viewModel.sanitizeSelection()
                     self.panelController.relayoutIfVisible(on: self.windowStore.activeDisplayScreen(), appearance: newSettings.appearance)
                 }
             }

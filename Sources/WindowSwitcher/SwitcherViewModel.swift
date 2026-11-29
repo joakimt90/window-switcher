@@ -32,8 +32,20 @@ final class SwitcherViewModel: ObservableObject {
     }
 
     var selectedWindow: WindowItem? {
-        guard let selectedKey else { return orderedFlatWindows.first }
-        return windows.first(where: { $0.key == selectedKey })
+        if let selectedKey, let match = windows.first(where: { $0.key == selectedKey }) {
+            return match
+        }
+        // Stale or missing key: fall back to the most recent valid window (A10).
+        return orderedFlatWindows.first
+    }
+
+    /// Drops a stale selection key after the window snapshot changes mid-session,
+    /// keeping the selection on a valid entry instead of a dead reference (A10).
+    func sanitizeSelection() {
+        guard let key = selectedKey else { return }
+        if !windows.contains(where: { $0.key == key }) {
+            selectedKey = orderedFlatWindows.first?.key
+        }
     }
 
     func updateLayoutBounds(maxPanelWidth: CGFloat) {

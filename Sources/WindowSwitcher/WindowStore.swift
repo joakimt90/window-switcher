@@ -68,10 +68,12 @@ final class WindowStore {
     }
 
     /// Queries current-Space and minimized windows from all regular running apps, ordered by MRU.
+    /// Marks hidden-app and full-screen state truthfully; unknown state stays false rather than guessed.
     func fetchWindows(
         includeMinimized: Bool,
         ignoredBundleIdentifiers: [String] = [],
-        scope: DisplayScope = .allDisplays
+        scope: DisplayScope = .allDisplays,
+        includeWindowlessApps: Bool = false
     ) -> [WindowItem] {
         guard AXIsProcessTrusted() else { return [] }
         refreshObserversIfNeeded()
@@ -86,6 +88,7 @@ final class WindowStore {
 
         let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
         var collected: [WindowItem] = []
+        var appsWithWindows: Set<pid_t> = []
 
         for app in regularApps {
             let pid = app.processIdentifier
@@ -102,6 +105,7 @@ final class WindowStore {
             let appIcon = app.icon
             let bundleID = app.bundleIdentifier
             let launchDate = app.launchDate
+            let appIsHidden = app.isHidden
 
             for axWin in axWindows {
                 guard isEligibleWindow(axWin) else { continue }
@@ -131,11 +135,34 @@ final class WindowStore {
                         windowID: windowID,
                         displayID: displayID,
                         isMinimized: isMinimized,
+                        isHidden: appIsHidden,
+                        isFullScreen: isWindowFullScreen(axWin),
                         mruRank: Int.max,
                         axElement: axWin
                     )
                 )
+                appsWithWindows.insert(pid)
             }
+        }
+
+        // A08: distinct application-level entries for eligible apps without discoverable windows.
+        if includeWindowlessApps {
+            let candidates = regularApps
+                .filter { !appsWithWindows.contains($0.processIdentifier) }
+                .map {
+                    SwitcherCoverage.WindowlessAppCandidate(
+                        pid: $0.processIdentifier,
+                        appName: $0.localizedName ?? $0.bundleIdentifier ?? "App",
+                        bundleIdentifier: $0.bundleIdentifier,
+                        launchDate: $0.launchDate,
+                        appIcon: $0.icon
+                    )
+                }
+            collected.append(contentsOf: SwitcherCoverage.appOnlyEntries(
+                apps: candidates,
+                windows: collected,
+                ignoredBundleIdentifiers: ignoredBundleIdentifiers
+            ))
         }
 
         // Ensure frontmost app's focused window is at MRU index 0 if known
@@ -203,12 +230,21 @@ final class WindowStore {
             }
         }
 
+        return pointerDisplayScreen()
+    }
+
+    /// Display currently containing the mouse cursor (B07 pointer placement).
+    func pointerDisplayScreen() -> NSScreen? {
         let mouse = NSEvent.mouseLocation
         if let mouseScreen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) {
             return mouseScreen
         }
-
         return NSScreen.main ?? NSScreen.screens.first
+    }
+
+    /// Display with the menu bar (B07 primary placement).
+    func primaryDisplayScreen() -> NSScreen? {
+        NSScreen.screens.first ?? NSScreen.main
     }
 
     // MARK: - Private MRU & AXObserver
@@ -300,6 +336,11 @@ final class WindowStore {
             }
         }
         return true
+    }
+
+    /// Full-screen state via the standard AX window attribute; unknown stays false (A07/B06 truthfulness).
+    private func isWindowFullScreen(_ element: AXUIElement) -> Bool {
+        copyBoolAttribute(element, "AXFullScreen") ?? false
     }
 
     private func copyStringAttribute(_ element: AXUIElement, _ attr: String) -> String? {

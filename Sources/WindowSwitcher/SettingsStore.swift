@@ -65,6 +65,34 @@ enum TrackpadGesture: String, Codable, CaseIterable, Equatable {
     }
 }
 
+/// Application scope for a trigger profile (C04): which apps' windows a session covers.
+enum AppScope: String, Codable, CaseIterable, Equatable {
+    case all
+    case currentApp
+    case otherApps
+
+    var label: String {
+        switch self {
+        case .all: return "All applications"
+        case .currentApp: return "Current application"
+        case .otherApps: return "Other applications"
+        }
+    }
+}
+
+/// Ordering rule for suspended (minimized or hidden) windows (C07).
+enum MinimizedPlacement: String, Codable, CaseIterable, Equatable {
+    case natural
+    case moveToEnd
+
+    var label: String {
+        switch self {
+        case .natural: return "Natural order"
+        case .moveToEnd: return "Move to end"
+        }
+    }
+}
+
 enum SwitcherAppearance: String, Codable, CaseIterable {
     case system
     case light
@@ -103,6 +131,8 @@ struct SwitcherSettings: Codable, Equatable {
     var trackpadGesture: TrackpadGesture = .disabled
     var appearance: SwitcherAppearance = .system
     var panelSize: SwitcherPanelSize = .medium
+    var showWindowlessApps: Bool = false
+    var minimizedPlacement: MinimizedPlacement = .natural
 
     static let `default` = SwitcherSettings()
 
@@ -123,6 +153,8 @@ struct SwitcherSettings: Codable, Equatable {
         case trackpadGesture
         case appearance
         case panelSize
+        case showWindowlessApps
+        case minimizedPlacement
     }
 
     init(
@@ -137,7 +169,9 @@ struct SwitcherSettings: Codable, Equatable {
         sortOrder: AppSortOrder = .lastUsed,
         trackpadGesture: TrackpadGesture = .disabled,
         appearance: SwitcherAppearance = .system,
-        panelSize: SwitcherPanelSize = .medium
+        panelSize: SwitcherPanelSize = .medium,
+        showWindowlessApps: Bool = false,
+        minimizedPlacement: MinimizedPlacement = .natural
     ) {
         self.groupByApp = groupByApp
         self.maxStackRows = max(1, maxStackRows)
@@ -151,6 +185,8 @@ struct SwitcherSettings: Codable, Equatable {
         self.trackpadGesture = trackpadGesture
         self.appearance = appearance
         self.panelSize = panelSize
+        self.showWindowlessApps = showWindowlessApps
+        self.minimizedPlacement = minimizedPlacement
     }
 
     init(from decoder: Decoder) throws {
@@ -173,6 +209,8 @@ struct SwitcherSettings: Codable, Equatable {
         self.trackpadGesture = try container.decodeIfPresent(TrackpadGesture.self, forKey: .trackpadGesture) ?? defaults.trackpadGesture
         self.appearance = (try? container.decode(SwitcherAppearance.self, forKey: .appearance)) ?? defaults.appearance
         self.panelSize = (try? container.decode(SwitcherPanelSize.self, forKey: .panelSize)) ?? defaults.panelSize
+        self.showWindowlessApps = try container.decodeIfPresent(Bool.self, forKey: .showWindowlessApps) ?? defaults.showWindowlessApps
+        self.minimizedPlacement = (try? container.decode(MinimizedPlacement.self, forKey: .minimizedPlacement)) ?? defaults.minimizedPlacement
     }
 }
 
