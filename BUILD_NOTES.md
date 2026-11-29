@@ -179,3 +179,9 @@ All private Accessibility SPI usage is isolated in `Sources/WindowSwitcher/Priva
 - **Tests.** 35/35 pass. New: `testWindowActionDefaultBindingsAndLabels`, `testSessionActionKeysFireOnlyWhenSearchDisabled`, `testSearchInsertBackspaceAndModifierGuard`, `testSearchFilteringAndSelectionFollowsVisibleSet`.
 - **Cleanup.** With owner approval the diagnostic probes (`/tmp/ws-rp1-probe`, 180 KiB) and SwiftPM build products (`.build`, 1.0 GiB) were deleted; both are reproducible from source.
 - **Unverified (physical):** close/minimize/full-screen/quit/hide targeting on real windows, unsaved-document dialogs, selection recovery after close, search across crowded sets, empty-result behaviour, hover/context-menu interaction.
+
+## Release v1.2.0 (build 3) — install record (29 November 2026 17:51)
+
+- **Delivered.** Batches A+B+C+D on `main` (`866cc45`, `252a937`, `080b396`, `7d3eec5`, release plist bump), full suite 35/35, Release build, strict ad-hoc verification, clean secret scan. Installed to `/Applications/HOMEDEV/WindowSwitcher.app` (executable SHA-256 `0509607e5a2d16bfa95b008fadb2f6d19a3213bc8211bc2eb6da1195e315deb8`); quit → archive → ditto → strict verify → relaunch; running after install. Annotated tag: `v1.2.0-b3`.
+- **Rollback.** The v1.1.0-b2 build (executable SHA-256 `5e70a625…`) is archived at `/Applications/HOMEDEV/.HOMEDEV_BACKUPS/20261129-175113_WindowSwitcher-before-actions-search.tar.gz` (720 KiB). Restore: quit WindowSwitcher, remove the installed bundle, extract into `/Applications/HOMEDEV/`, relaunch.
+- **Known limitations (unchanged).** Space scope current-Space (+minimized) only (A05/C05 blocked); no thumbnails (B04/E01 permission gate); P2 items recorded not implemented; physical acceptance open by owner direction.
