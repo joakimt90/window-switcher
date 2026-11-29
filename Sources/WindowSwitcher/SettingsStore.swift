@@ -345,6 +345,30 @@ enum TriggerProfileValidator {
     }
 }
 
+/// Validates session action-key bindings (D06 fix 2): two actions may not share
+/// the same keycode — with a shared key both would fire in one session, so the
+/// binding is ambiguous. Action keys and keyboard trigger combos never collide:
+/// triggers are only recognised while no session is open.
+enum WindowActionBindingValidator {
+    enum BindingIssue: Equatable {
+        case duplicateKeycode
+    }
+
+    static func issues(in bindings: [WindowAction: UInt16]) -> [WindowAction: BindingIssue] {
+        var groups: [UInt16: [WindowAction]] = [:]
+        for (action, code) in bindings {
+            groups[code, default: []].append(action)
+        }
+        var result: [WindowAction: BindingIssue] = [:]
+        for (_, actions) in groups where actions.count > 1 {
+            for action in actions {
+                result[action, default: .duplicateKeycode] = .duplicateKeycode
+            }
+        }
+        return result
+    }
+}
+
 /// Common display name for profile override option sets.
 protocol ProfileOverrideOption {
     var label: String { get }

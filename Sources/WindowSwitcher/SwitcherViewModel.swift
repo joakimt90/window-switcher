@@ -21,6 +21,8 @@ final class SwitcherViewModel: ObservableObject {
     @Published var minimizedPlacement: MinimizedPlacement = .natural
     @Published var searchQuery: String = ""
     @Published var searchEnabled: Bool = true
+    /// Transient truthful outcome for failed/unsupported session actions (D06 fix 5).
+    @Published var statusMessage: String? = nil
 
     /// Case-insensitive substring match over window title and app name (D06).
     func matchesSearch(_ item: WindowItem) -> Bool {
@@ -38,7 +40,18 @@ final class SwitcherViewModel: ObservableObject {
     func setSearchQuery(_ query: String) {
         guard searchQuery != query else { return }
         searchQuery = query
+        statusMessage = nil
         sanitizeSelection()
+    }
+
+    /// Shows a transient outcome message, auto-cleared (D06 fix 5).
+    func showStatus(_ message: String, clearAfter seconds: TimeInterval = 1.5) {
+        statusMessage = message
+        DispatchQueue.main.asyncAfter(deadline: .now() + seconds) { [weak self] in
+            if self?.statusMessage == message {
+                self?.statusMessage = nil
+            }
+        }
     }
 
     /// Flat list with suspended windows sunk to the end when configured (C07).
@@ -107,6 +120,7 @@ final class SwitcherViewModel: ObservableObject {
         self.hoverSelects = settings.hoverSelectionEnabled
         self.minimizedPlacement = settings.minimizedPlacement
         self.searchQuery = "" // each session starts with a clean search state (D06)
+        self.statusMessage = nil
         self.searchEnabled = settings.searchEnabled
         self.windows = windows
         self.groupByApp = settings.presentationMode.usesGroupedColumns
@@ -191,29 +205,37 @@ final class SwitcherViewModel: ObservableObject {
             }
             selectedKey = ordered[(idx + delta + ordered.count) % ordered.count].key
         case .groupedWindows, .windowGrid:
+            // Navigation always walks the visible, search-filtered results (D06 fix 1).
             switch direction {
             case .tabForward, .right:
                 selectedKey = SwitcherNavigation.moveHorizontal(
-                    current: selectedKey, windows: windows, groupByApp: groupByApp,
+                    current: selectedKey, windows: searchFilteredWindows, groupByApp: groupByApp,
                     forward: true, sortOrder: sortOrder
                 )
             case .tabBackward, .left:
                 selectedKey = SwitcherNavigation.moveHorizontal(
-                    current: selectedKey, windows: windows, groupByApp: groupByApp,
+                    current: selectedKey, windows: searchFilteredWindows, groupByApp: groupByApp,
                     forward: false, sortOrder: sortOrder
                 )
             case .down:
                 selectedKey = SwitcherNavigation.moveVertical(
-                    current: selectedKey, windows: windows, groupByApp: groupByApp,
+                    current: selectedKey, windows: searchFilteredWindows, groupByApp: groupByApp,
                     down: true, sortOrder: sortOrder, flatItemsPerRow: flatItemsPerRow
                 )
             case .up:
                 selectedKey = SwitcherNavigation.moveVertical(
-                    current: selectedKey, windows: windows, groupByApp: groupByApp,
+                    current: selectedKey, windows: searchFilteredWindows, groupByApp: groupByApp,
                     down: false, sortOrder: sortOrder, flatItemsPerRow: flatItemsPerRow
                 )
             }
         }
+    }
+
+    /// Optimistically removes a window from the visible session (async close/quit)
+    /// and recovers the selection against the remaining visible set (D06 fix 5).
+    func removeWindow(_ key: WindowKey) {
+        windows.removeAll { $0.key == key }
+        sanitizeSelection()
     }
 
     func selectByHover(_ key: WindowKey) {

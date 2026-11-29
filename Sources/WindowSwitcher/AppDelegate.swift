@@ -301,24 +301,17 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
 
         let settings = profile?.resolveSessionSettings(global: settingsStore.settings)
             ?? settingsStore.settings
-        let frontPID = NSWorkspace.shared.frontmostApplication?.processIdentifier
-        var windows = windowStore.fetchWindows(
-            includeMinimized: true,
-            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
-            scope: .allDisplays,
-            includeWindowlessApps: settings.showWindowlessApps
-        )
-        // Profile-level inclusion and app-scope rules (C04/C06/C07) in the pure layer.
-        windows = WindowFilter.filter(
-            windows,
-            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
-            scope: settings.displayScope,
-            activeDisplayID: settings.displayScope == .activeDisplay ? windowStore.activeDisplayID() : nil,
-            appScope: profile?.appScope ?? .all,
-            frontmostPID: frontPID,
-            includeMinimized: settings.showMinimized,
-            includeHidden: settings.showHiddenWindows,
-            includeFullscreen: settings.showFullscreenWindows
+        var windows = SessionFilter.apply(
+            profile: profile,
+            global: settingsStore.settings,
+            discovered: windowStore.fetchWindows(
+                includeMinimized: true,
+                ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
+                scope: .allDisplays,
+                includeWindowlessApps: settings.showWindowlessApps
+            ),
+            activeDisplayID: windowStore.activeDisplayID(),
+            frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier
         )
         guard !windows.isEmpty else { return }
 
@@ -346,25 +339,54 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         windowStore.recordFocus(for: item.key)
     }
 
-    /// Executes a session window action (Batch D) and refreshes the visible
-    /// session so closed/hidden/full-screen changes reflect immediately.
+    /// Executes a session window action (Batch D). Failed or unsupported actions
+    /// are reported truthfully and leave the session untouched (D06 fix 5).
+    /// The refresh reuses the active session's effective filter and scope
+    /// (D06 fix 4) so an action can never make excluded windows reappear.
     private func performWindowAction(_ action: WindowAction, on item: WindowItem) {
-        Focuser.perform(action, on: item)
-        let settings = settingsStore.settings
-        var windows = windowStore.fetchWindows(
-            includeMinimized: true,
-            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
-            scope: .allDisplays,
-            includeWindowlessApps: settings.showWindowlessApps
-        )
-        windows = WindowFilter.filter(
-            windows,
-            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
-            scope: settings.displayScope,
-            activeDisplayID: settings.displayScope == .activeDisplay ? windowStore.activeDisplayID() : nil,
-            includeMinimized: settings.showMinimized,
-            includeHidden: settings.showHiddenWindows,
-            includeFullscreen: settings.showFullscreenWindows
+        guard panelController.isVisible else { return }
+        let result = Focuser.perform(action, on: item)
+        guard result == .performed else {
+            switch result {
+            case .unsupported:
+                viewModel.showStatus("\(action.label): not supported")
+            case .failed:
+                viewModel.showStatus("\(action.label): failed")
+            default:
+                break
+            }
+            return
+        }
+
+        // Close/quit complete asynchronously: remove the target from the visible
+        // session optimistically so selection recovery never keeps a stale target.
+        if action == .close || action == .quitApp {
+            viewModel.removeWindow(item.key)
+        }
+
+        refreshSession()
+        if viewModel.searchFilteredWindows.isEmpty {
+            closeSwitcher()
+        }
+    }
+
+    /// Re-fetches and re-filters the visible session with the triggering
+    /// profile's effective settings and scope (D06 fix 4).
+    private func refreshSession() {
+        let profile = activeProfile
+        let settings = profile?.resolveSessionSettings(global: settingsStore.settings)
+            ?? settingsStore.settings
+        let windows = SessionFilter.apply(
+            profile: profile,
+            global: settingsStore.settings,
+            discovered: windowStore.fetchWindows(
+                includeMinimized: true,
+                ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
+                scope: .allDisplays,
+                includeWindowlessApps: settings.showWindowlessApps
+            ),
+            activeDisplayID: windowStore.activeDisplayID(),
+            frontmostPID: NSWorkspace.shared.frontmostApplication?.processIdentifier
         )
         viewModel.windows = windows
         viewModel.sanitizeSelection()

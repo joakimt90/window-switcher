@@ -77,6 +77,16 @@ Baseline recorded 29 November 2026. Priorities and requirement IDs follow the co
 | D05 | P1 | IMPLEMENTED, UNVERIFIED | `Focuser.perform(.hideUnhide)` toggles app hide/unhide via `NSRunningApplication`; app-only entries supported. Physical: selected app targeting and selection recovery. |
 | D06 | P1 | IMPLEMENTED, UNVERIFIED | Search: typed characters are captured by the event tap (panel never takes key focus), matched case-insensitively over title + app name (`testSearchFilteringAndSelectionFollowsVisibleSet`), arrows/Return/Tab navigate results, Escape clears then cancels, Backspace deletes, selection follows the visible set. Documented conflict rule: **typed characters go to search; action keys (W/M/F/Q/H) fire only while search is off** — destructive actions can never be triggered by typing (`testSearchInsertBackspaceAndModifierGuard`, `testSessionActionKeysFireOnlyWhenSearchDisabled`). Search bar is a read-only display of the live query. Physical: search across eligible windows, empty results, no action firing during typing. |
 
+### Review corrections (v1.2.1, 29 November 2026)
+
+Five findings from the review of the installed v1.2.0-b3 Batch D release were fixed; all 41 tests pass:
+
+1. **Search navigation (D06).** Grouped and grid navigation now walk the visible, search-filtered set (`testNavigateGroupedAndGridUseSearchFilteredResults`); navigating with zero results is a no-op (`testNavigateWithEmptySearchResultsIsNoOp`). Return can never activate an item absent from displayed results.
+2. **Action-key configuration (D01–D05).** Settings → Shortcuts gained a "Search & window actions" section: search on/off toggle plus per-action key recorders with None (unbind), duplicate keycodes rejected in validation (`testActionBindingValidatorFlagsDuplicateKeycodes`) and in the UI, and the typed-characters-never-fire-actions rule documented in the section footer.
+3. **Context menus (D01–D05).** `actionContextMenu` (which attached a nested context menu to the whole panel) is replaced by `actionMenuItems` — the action buttons sit directly in each row's existing context menu across all four presentation modes, and each item is disabled unless `Focuser.supports(_:on:)` confirms real capability (AX close-button/minimized/full-screen attribute presence for window actions; live process for app actions; `testSupportsRejectsAppOnlyAndDeadTargets`).
+4. **Profile isolation after actions (C02).** Session assembly is shared by open and refresh via the pure `SessionFilter.apply` helper: the active profile's effective settings and app scope are re-applied after close/minimize/hide/quit/full-screen, so an action can never make excluded windows reappear (`testSessionFilterReappliesProfileScopeAfterAction`).
+5. **Outcome and selection recovery (D01–D05).** `Focuser.perform` results are checked: performed → refresh (with optimistic removal for async close/quit and selection recovery via `removeWindow`); failed/unsupported → no silent refresh, truthful transient message in the search bar. Close/quit of the last visible window closes the panel. Graceful `terminate()` keeps save dialogs; force-quit is never used.
+
 ## E · Previews
 
 | ID | Priority | Status | Evidence and required acceptance |

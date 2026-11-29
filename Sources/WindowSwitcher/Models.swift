@@ -127,6 +127,33 @@ enum WindowFilter {
     }
 }
 
+/// Pure session assembly shared by `beginSession` and action refreshes (D06 fix 4):
+/// the active session's effective settings and profile scope are re-applied
+/// verbatim, so a window action can never relax the filter and let excluded
+/// windows reappear.
+enum SessionFilter {
+    static func apply(
+        profile: TriggerProfile?,
+        global: SwitcherSettings,
+        discovered: [WindowItem],
+        activeDisplayID: CGDirectDisplayID?,
+        frontmostPID: pid_t?
+    ) -> [WindowItem] {
+        let settings = profile?.resolveSessionSettings(global: global) ?? global
+        return WindowFilter.filter(
+            discovered,
+            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
+            scope: settings.displayScope,
+            activeDisplayID: settings.displayScope == .activeDisplay ? activeDisplayID : nil,
+            appScope: profile?.appScope ?? .all,
+            frontmostPID: frontmostPID,
+            includeMinimized: settings.showMinimized,
+            includeHidden: settings.showHiddenWindows,
+            includeFullscreen: settings.showFullscreenWindows
+        )
+    }
+}
+
 /// Optional ordering rule that sinks minimized windows to the end of an ordered list
 /// while preserving recent-use order inside each group. Implemented on WindowSorter below.
 

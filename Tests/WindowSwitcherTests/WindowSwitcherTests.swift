@@ -26,7 +26,8 @@ final class WindowSwitcherTests: XCTestCase {
         launchDate: Date? = nil,
         title: String,
         displayID: CGDirectDisplayID = 1,
-        rank: Int
+        rank: Int,
+        isHidden: Bool = false
     ) -> WindowItem {
         WindowItem(
             key: WindowKey(pid: pid, windowID: wid),
@@ -39,6 +40,7 @@ final class WindowSwitcherTests: XCTestCase {
             windowID: wid,
             displayID: displayID,
             isMinimized: false,
+            isHidden: isHidden,
             mruRank: rank,
             axElement: nil
         )
@@ -825,5 +827,141 @@ final class WindowSwitcherTests: XCTestCase {
         // App-name matching is case-insensitive.
         vm.setSearchQuery("XCODE")
         XCTAssertEqual(vm.searchFilteredWindows.map(\.key), [w2.key])
+    }
+
+    // MARK: - Batch D review fixes (D06 fix 1–5)
+
+    /// Fix 1: grouped/grid navigation walks the visible, search-filtered set —
+    /// a filtered-out window can never be selected by arrow/Tab movement.
+    func testNavigateGroupedAndGridUseSearchFilteredResults() {
+        let settings = { mode in
+            var s = SwitcherSettings.default
+            s.presentationMode = mode
+            return s
+        }
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "Alpha", rank: 0)
+        let w2 = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "Beta", rank: 1)
+        let w3 = makeWindow(pid: 3, wid: 30, app: "Terminal", title: "Gamma", rank: 2)
+
+        for mode in [PresentationMode.groupedWindows, .windowGrid] {
+            let vm = SwitcherViewModel()
+            vm.load(windows: [w1, w2, w3], settings: settings(mode), backward: false)
+
+            // Narrow to Xcode only: every navigation step must stay inside it.
+            vm.setSearchQuery("xcode")
+            XCTAssertEqual(vm.searchFilteredWindows.map(\.key), [w2.key])
+            for _ in 0..<4 {
+                vm.navigate(.right)
+                vm.navigate(.tabForward)
+                vm.navigate(.down)
+                vm.navigate(.up)
+                vm.navigate(.left)
+                vm.navigate(.tabBackward)
+                XCTAssertNotNil(vm.selectedKey)
+                XCTAssertTrue(
+                    vm.searchFilteredWindows.contains { $0.key == vm.selectedKey },
+                    "\(mode): selection drifted outside the filtered set"
+                )
+            }
+        }
+    }
+
+    /// Fix 1: navigating with zero results is a no-op, never a crash or stale selection.
+    func testNavigateWithEmptySearchResultsIsNoOp() {
+        let vm = SwitcherViewModel()
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "Alpha", rank: 0)
+        var gridSettings = SwitcherSettings.default
+        gridSettings.presentationMode = .windowGrid
+        vm.load(windows: [w1], settings: gridSettings, backward: false)
+        vm.setSearchQuery("zzz-no-match")
+        for direction in [HotkeyManager.NavigationDirection.left, .right, .up, .down, .tabForward, .tabBackward] {
+            vm.navigate(direction)
+        }
+        XCTAssertNil(vm.selectedWindow)
+    }
+
+    /// Fix 5: removeWindow drops the target and recovers the selection against
+    /// the remaining visible set.
+    func testRemoveWindowRecoversSelection() {
+        let vm = SwitcherViewModel()
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "Alpha", rank: 0)
+        let w2 = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "Beta", rank: 1)
+        vm.load(windows: [w1, w2], settings: .default, backward: false)
+        vm.selectedKey = w2.key
+
+        vm.removeWindow(w2.key)
+        XCTAssertFalse(vm.windows.contains { $0.key == w2.key })
+        XCTAssertEqual(vm.selectedWindow?.key, w1.key)
+
+        // Removing the last window empties the session cleanly.
+        vm.removeWindow(w1.key)
+        XCTAssertTrue(vm.searchFilteredWindows.isEmpty)
+        XCTAssertNil(vm.selectedWindow)
+    }
+
+    /// Fix 2: duplicate action keycodes are ambiguous and rejected in validation.
+    func testActionBindingValidatorFlagsDuplicateKeycodes() {
+        XCTAssertEqual(WindowActionBindingValidator.issues(in: WindowAction.defaultBindings), [:])
+
+        var bindings = WindowAction.defaultBindings
+        bindings[.quitApp] = UInt16(kVK_ANSI_W) // collides with close
+        let issues = WindowActionBindingValidator.issues(in: bindings)
+        XCTAssertEqual(issues[.close], .duplicateKeycode)
+        XCTAssertEqual(issues[.quitApp], .duplicateKeycode)
+        XCTAssertEqual(issues.count, 2)
+
+        bindings[.close] = nil // resolve the conflict
+        XCTAssertEqual(WindowActionBindingValidator.issues(in: bindings), [:])
+    }
+
+    /// Fix 3/5: supports() gates on real capability, not just element presence.
+    func testSupportsRejectsAppOnlyAndDeadTargets() {
+        let appOnly = makeWindow(pid: 42, wid: 0, app: "Ghost", title: "", rank: 0)
+        XCTAssertFalse(Focuser.supports(.close, on: appOnly))
+        XCTAssertFalse(Focuser.supports(.minimizeRestore, on: appOnly))
+        XCTAssertFalse(Focuser.supports(.toggleFullScreen, on: appOnly))
+
+        // No live process behind the item: app-level actions are unsupported.
+        let deadPID = makeWindow(pid: 0, wid: 5, app: "Dead", title: "x", rank: 0)
+        XCTAssertFalse(Focuser.supports(.quitApp, on: deadPID))
+        XCTAssertFalse(Focuser.supports(.hideUnhide, on: deadPID))
+    }
+
+    /// Fix 4: a refresh re-applies the active profile's effective filter — a
+    /// window excluded by the profile cannot reappear after an action.
+    func testSessionFilterReappliesProfileScopeAfterAction() {
+        var global = SwitcherSettings.default
+        global.showHiddenWindows = true
+
+        var profile = TriggerProfile(
+            name: "Frontmost only",
+            trigger: .keyboard(KeyCombo(keyCode: UInt16(kVK_Tab), modifiers: [.command]))
+        )
+        profile.appScope = .currentApp
+        profile.showHidden = false
+
+        let front = makeWindow(pid: 100, wid: 10, app: "Front", title: "A", rank: 0)
+        let hiddenOther = makeWindow(pid: 200, wid: 20, app: "Other", title: "B", rank: 1, isHidden: true)
+        let otherApp = makeWindow(pid: 200, wid: 21, app: "Other2", title: "C", rank: 2)
+
+        let visible = SessionFilter.apply(
+            profile: profile,
+            global: global,
+            discovered: [front, hiddenOther, otherApp],
+            activeDisplayID: nil,
+            frontmostPID: 100
+        )
+        XCTAssertEqual(visible.map(\.key), [front.key])
+
+        // Simulate the action refresh (e.g. close `front`): the previously
+        // excluded windows must stay excluded.
+        let afterAction = SessionFilter.apply(
+            profile: profile,
+            global: global,
+            discovered: [hiddenOther, otherApp],
+            activeDisplayID: nil,
+            frontmostPID: 100
+        )
+        XCTAssertTrue(afterAction.isEmpty)
     }
 }

@@ -248,9 +248,20 @@ private struct ShortcutsSettingsTab: View {
     @State private var profileErrors: [UUID: String] = [:]
     @State private var expandedIDs: Set<UUID> = []
     @State private var keyMonitor: Any?
+    @State private var recordingAction: WindowAction?
+    @State private var actionBindingErrors: [WindowAction: String] = [:]
 
     private var profiles: [TriggerProfile] {
         settingsStore.settings.resolvedTriggerProfiles
+    }
+
+    private var actionBindingIssues: [WindowAction: String] {
+        WindowActionBindingValidator.issues(in: settingsStore.settings.sessionActionKeys)
+            .mapValues { issue in
+                switch issue {
+                case .duplicateKeycode: return "Already used by another action."
+                }
+            }
     }
 
     var body: some View {
@@ -325,10 +336,53 @@ private struct ShortcutsSettingsTab: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
+
+            Section {
+                Toggle("Enable search", isOn: $settingsStore.settings.searchEnabled)
+                ForEach(WindowAction.allCases, id: \.self) { action in
+                    HStack {
+                        Text(action.label)
+                        Spacer()
+                        Button {
+                            if recordingAction == action {
+                                stopRecording()
+                            } else {
+                                startActionRecording(action)
+                            }
+                        } label: {
+                            Text(recordingAction == action ? "Press key…" : actionKeyLabel(action))
+                                .frame(minWidth: 100)
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(recordingAction == action ? .accentColor : nil)
+                        Button(role: .destructive) {
+                            settingsStore.settings.sessionActionKeys[action] = nil
+                            refreshActionBindingErrors()
+                        } label: {
+                            Image(systemName: "xmark.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .disabled(settingsStore.settings.sessionActionKeys[action] == nil)
+                        .help("Unbind action key")
+                    }
+                    if let error = actionBindingErrors[action] {
+                        Text(error)
+                            .font(.caption)
+                            .foregroundStyle(.red)
+                    }
+                }
+            } header: {
+                Text("Search & window actions")
+            } footer: {
+                Text("While search is enabled, typed characters always filter the list and never fire actions. With search off, the keys above trigger their action during a switcher session. Conflicting bindings are rejected, never reassigned.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
         }
         .formStyle(.grouped)
         .onAppear {
             materializeProfilesIfNeeded()
+            refreshActionBindingErrors()
         }
         .onDisappear {
             stopRecording()
@@ -564,6 +618,83 @@ private struct ShortcutsSettingsTab: View {
             recordingProfileID = nil
             onRecordingChanged(false)
         }
+        recordingAction = nil
+    }
+
+    // MARK: - Action-key recording (D06 fix 2)
+
+    private func actionKeyLabel(_ action: WindowAction) -> String {
+        guard let code = settingsStore.settings.sessionActionKeys[action] else {
+            return "None"
+        }
+        return Self.keyLabel(forCode: code)
+    }
+
+    /// Readable label for a bare ANSI keycode (D06 fix 2). Covers the common
+    /// ANSI set; unknown codes fall back to their numeric value.
+    static func keyLabel(forCode code: UInt16) -> String {
+        let labels: [Int: String] = [
+            kVK_ANSI_A: "A", kVK_ANSI_S: "S", kVK_ANSI_D: "D", kVK_ANSI_F: "F",
+            kVK_ANSI_H: "H", kVK_ANSI_G: "G", kVK_ANSI_Z: "Z", kVK_ANSI_X: "X",
+            kVK_ANSI_C: "C", kVK_ANSI_V: "V", kVK_ANSI_B: "B", kVK_ANSI_Q: "Q",
+            kVK_ANSI_W: "W", kVK_ANSI_E: "E", kVK_ANSI_R: "R", kVK_ANSI_Y: "Y",
+            kVK_ANSI_T: "T", kVK_ANSI_1: "1", kVK_ANSI_2: "2", kVK_ANSI_3: "3",
+            kVK_ANSI_4: "4", kVK_ANSI_6: "6", kVK_ANSI_5: "5", kVK_ANSI_Equal: "=",
+            kVK_ANSI_9: "9", kVK_ANSI_7: "7", kVK_ANSI_Minus: "-", kVK_ANSI_8: "8",
+            kVK_ANSI_0: "0", kVK_ANSI_RightBracket: "]", kVK_ANSI_O: "O",
+            kVK_ANSI_U: "U", kVK_ANSI_LeftBracket: "[", kVK_ANSI_I: "I",
+            kVK_ANSI_P: "P", kVK_ANSI_L: "L", kVK_ANSI_J: "J", kVK_ANSI_Quote: "'",
+            kVK_ANSI_K: "K", kVK_ANSI_Semicolon: ";", kVK_ANSI_Backslash: "\\",
+            kVK_ANSI_Comma: ",", kVK_ANSI_Slash: "/", kVK_ANSI_N: "N", kVK_ANSI_M: "M",
+            kVK_ANSI_Period: ".", kVK_ANSI_Grave: "`",
+            kVK_Space: "Space"
+        ]
+        return labels[Int(code)] ?? "Key \(code)"
+    }
+
+    private func startActionRecording(_ action: WindowAction) {
+        stopRecording()
+        recordingAction = action
+        actionBindingErrors[action] = nil
+        onRecordingChanged(true)
+
+        keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { event in
+            if event.keyCode == UInt16(kVK_Escape) && modifiers(from: event.modifierFlags).isEmpty {
+                stopRecording()
+                return nil
+            }
+            if saveActionKey(event.keyCode, for: action) {
+                stopRecording()
+            }
+            return nil
+        }
+    }
+
+    private func saveActionKey(_ code: UInt16, for action: WindowAction) -> Bool {
+        // Bare printable keys only: action keys are compared against the raw
+        // session keycode, so modifiers would make the binding unreachable.
+        let mods = modifiers(from: NSApp.currentEvent?.modifierFlags ?? [])
+        guard mods.isEmpty else {
+            actionBindingErrors[action] = "Use a plain key (no modifiers)."
+            return false
+        }
+        var bindings = settingsStore.settings.sessionActionKeys
+        let conflict = bindings.first { otherAction, otherCode in
+            otherAction != action && otherCode == code
+        }
+        if let conflict = conflict {
+            actionBindingErrors[action] = "Already used by “\(conflict.key.label)”."
+            refreshActionBindingErrors()
+            return false
+        }
+        bindings[action] = code
+        settingsStore.settings.sessionActionKeys = bindings
+        refreshActionBindingErrors()
+        return true
+    }
+
+    private func refreshActionBindingErrors() {
+        actionBindingErrors = actionBindingIssues
     }
 
     // MARK: - Override controls

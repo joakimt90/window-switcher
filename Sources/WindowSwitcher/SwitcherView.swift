@@ -53,10 +53,14 @@ struct SwitcherView: View {
     /// is a read-only display of the live query.
     private var searchBar: some View {
         HStack(spacing: 6) {
-            Image(systemName: "magnifyingglass")
+            Image(systemName: viewModel.statusMessage != nil ? "exclamationmark.triangle" : "magnifyingglass")
                 .font(.system(size: 11 * scale))
-                .foregroundStyle(.secondary)
-            if viewModel.searchQuery.isEmpty {
+                .foregroundStyle(viewModel.statusMessage != nil ? .yellow : .secondary)
+            if let message = viewModel.statusMessage {
+                Text(message)
+                    .font(.system(size: 12 * scale, weight: .medium))
+                    .foregroundStyle(.primary)
+            } else if viewModel.searchQuery.isEmpty {
                 Text("Type to search")
                     .font(.system(size: 12 * scale))
                     .foregroundStyle(.secondary)
@@ -80,38 +84,40 @@ struct SwitcherView: View {
         .accessibilityLabel(viewModel.searchQuery.isEmpty ? "Search ready" : "Search: \(viewModel.searchQuery)")
     }
 
-    /// Session window actions (Batch D) as a row context menu. App-only entries
-    /// support app-level actions only; unsupported operations are disabled rather
-    /// than pretending to succeed.
-    private func actionContextMenu(for item: WindowItem) -> some View {
-        contextMenu {
-            Button(WindowAction.minimizeRestore.label) {
-                onWindowAction?(.minimizeRestore, item)
-            }
-            .disabled(item.isAppOnly || item.axElement == nil)
-
-            Button(WindowAction.toggleFullScreen.label) {
-                onWindowAction?(.toggleFullScreen, item)
-            }
-            .disabled(item.isAppOnly || item.axElement == nil)
-
-            Divider()
-
-            Button(WindowAction.hideUnhide.label) {
-                onWindowAction?(.hideUnhide, item)
-            }
-            Button(WindowAction.quitApp.label) {
-                onWindowAction?(.quitApp, item)
-            }
-            .disabled(item.isAppOnly == false && item.pid == 0)
-
-            Divider()
-
-            Button(WindowAction.close.label, role: .destructive) {
-                onWindowAction?(.close, item)
-            }
-            .disabled(item.isAppOnly || item.axElement == nil)
+    /// Session window actions (Batch D) as menu buttons placed directly in the
+    /// row's context menu (D06 fix 3 — previously nested one menu inside another).
+    /// App-only entries support app-level actions only; each item is disabled
+    /// unless the target actually supports it (AX attribute presence), not merely
+    /// when an element exists.
+    @ViewBuilder
+    private func actionMenuItems(for item: WindowItem) -> some View {
+        Button(WindowAction.minimizeRestore.label) {
+            onWindowAction?(.minimizeRestore, item)
         }
+        .disabled(!Focuser.supports(.minimizeRestore, on: item))
+
+        Button(WindowAction.toggleFullScreen.label) {
+            onWindowAction?(.toggleFullScreen, item)
+        }
+        .disabled(!Focuser.supports(.toggleFullScreen, on: item))
+
+        Divider()
+
+        Button(WindowAction.hideUnhide.label) {
+            onWindowAction?(.hideUnhide, item)
+        }
+        .disabled(!Focuser.supports(.hideUnhide, on: item))
+        Button(WindowAction.quitApp.label) {
+            onWindowAction?(.quitApp, item)
+        }
+        .disabled(!Focuser.supports(.quitApp, on: item))
+
+        Divider()
+
+        Button(WindowAction.close.label, role: .destructive) {
+            onWindowAction?(.close, item)
+        }
+        .disabled(!Focuser.supports(.close, on: item))
     }
 
     /// Text shown for a window per the title display choice (B08).
@@ -231,7 +237,7 @@ struct SwitcherView: View {
         }
         .contextMenu {
             if let first = column.windows.first {
-                actionContextMenu(for: first)
+                actionMenuItems(for: first)
             }
         }
     }
@@ -305,7 +311,7 @@ struct SwitcherView: View {
             onCommitWindow(item)
         }
         .contextMenu {
-            actionContextMenu(for: item)
+            actionMenuItems(for: item)
         }
     }
 
@@ -400,7 +406,7 @@ struct SwitcherView: View {
             onCommitWindow(item)
         }
         .contextMenu {
-            actionContextMenu(for: item)
+            actionMenuItems(for: item)
         }
     }
 
@@ -564,7 +570,7 @@ struct SwitcherView: View {
             onCommitWindow(item)
         }
         .contextMenu {
-            actionContextMenu(for: item)
+            actionMenuItems(for: item)
         }
     }
 

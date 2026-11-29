@@ -42,6 +42,31 @@ enum Focuser {
         case failed
     }
 
+    /// Whether the item's target can actually receive the action: cheap AX
+    /// attribute presence checks for window actions, a live process for app
+    /// actions (D06 fix 3). Never relies solely on `axElement != nil`.
+    static func supports(_ action: WindowAction, on item: WindowItem) -> Bool {
+        let app = NSRunningApplication(processIdentifier: item.pid)
+
+        switch action {
+        case .quitApp, .hideUnhide:
+            return app != nil
+
+        case .close, .minimizeRestore, .toggleFullScreen:
+            guard let axWin = item.axElement, !item.isAppOnly else { return false }
+            let attribute: String
+            switch action {
+            case .close: attribute = kAXCloseButtonAttribute as String
+            case .minimizeRestore: attribute = kAXMinimizedAttribute as String
+            default: attribute = "AXFullScreen"
+            }
+            var ref: CFTypeRef?
+            return AXUIElementCopyAttributeValue(axWin, attribute as CFString, &ref) == .success
+                && ref != nil
+
+        }
+    }
+
     /// Performs a window or app-level action on the item's target (Batch D).
     /// Force-quit is never used; application save dialogs are preserved.
     @discardableResult
