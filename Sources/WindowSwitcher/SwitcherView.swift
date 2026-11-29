@@ -6,6 +6,7 @@ struct SwitcherView: View {
     let maxPanelWidth: CGFloat
     let maxPanelHeight: CGFloat
     let onCommitWindow: (WindowItem) -> Void
+    var onWindowAction: ((WindowAction, WindowItem) -> Void)? = nil
 
     private var scale: CGFloat { viewModel.effectiveScale }
     private var flatTileWidth: CGFloat { SwitcherLayoutGeometry.flatTileWidth * scale }
@@ -23,11 +24,16 @@ struct SwitcherView: View {
             if viewModel.windows.isEmpty {
                 emptyState
             } else {
-                switch viewModel.presentationMode {
-                case .groupedWindows: groupedLayout
-                case .windowGrid: flatLayout
-                case .applicationIcons: iconsLayout
-                case .titles: titlesLayout
+                VStack(spacing: 6) {
+                    if viewModel.searchEnabled {
+                        searchBar
+                    }
+                    switch viewModel.presentationMode {
+                    case .groupedWindows: groupedLayout
+                    case .windowGrid: flatLayout
+                    case .applicationIcons: iconsLayout
+                    case .titles: titlesLayout
+                    }
                 }
             }
         }
@@ -41,6 +47,71 @@ struct SwitcherView: View {
                 )
         )
         .frame(maxWidth: maxPanelWidth, maxHeight: maxPanelHeight)
+    }
+
+    /// Search state row (D06). Typing is captured by the event tap, so the field
+    /// is a read-only display of the live query.
+    private var searchBar: some View {
+        HStack(spacing: 6) {
+            Image(systemName: "magnifyingglass")
+                .font(.system(size: 11 * scale))
+                .foregroundStyle(.secondary)
+            if viewModel.searchQuery.isEmpty {
+                Text("Type to search")
+                    .font(.system(size: 12 * scale))
+                    .foregroundStyle(.secondary)
+            } else {
+                Text(viewModel.searchQuery)
+                    .font(.system(size: 12 * scale, weight: .medium))
+                    .foregroundStyle(.primary)
+                Text("Esc to clear")
+                    .font(.system(size: 10 * scale))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(
+            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                .fill(Color.primary.opacity(0.05))
+        )
+        .accessibilityElement(children: .combine)
+        .accessibilityLabel(viewModel.searchQuery.isEmpty ? "Search ready" : "Search: \(viewModel.searchQuery)")
+    }
+
+    /// Session window actions (Batch D) as a row context menu. App-only entries
+    /// support app-level actions only; unsupported operations are disabled rather
+    /// than pretending to succeed.
+    private func actionContextMenu(for item: WindowItem) -> some View {
+        contextMenu {
+            Button(WindowAction.minimizeRestore.label) {
+                onWindowAction?(.minimizeRestore, item)
+            }
+            .disabled(item.isAppOnly || item.axElement == nil)
+
+            Button(WindowAction.toggleFullScreen.label) {
+                onWindowAction?(.toggleFullScreen, item)
+            }
+            .disabled(item.isAppOnly || item.axElement == nil)
+
+            Divider()
+
+            Button(WindowAction.hideUnhide.label) {
+                onWindowAction?(.hideUnhide, item)
+            }
+            Button(WindowAction.quitApp.label) {
+                onWindowAction?(.quitApp, item)
+            }
+            .disabled(item.isAppOnly == false && item.pid == 0)
+
+            Divider()
+
+            Button(WindowAction.close.label, role: .destructive) {
+                onWindowAction?(.close, item)
+            }
+            .disabled(item.isAppOnly || item.axElement == nil)
+        }
     }
 
     /// Text shown for a window per the title display choice (B08).
@@ -158,6 +229,11 @@ struct SwitcherView: View {
                 onCommitWindow(first)
             }
         }
+        .contextMenu {
+            if let first = column.windows.first {
+                actionContextMenu(for: first)
+            }
+        }
     }
 
     // MARK: - Compact Titles List (B03)
@@ -227,6 +303,9 @@ struct SwitcherView: View {
         }
         .onTapGesture {
             onCommitWindow(item)
+        }
+        .contextMenu {
+            actionContextMenu(for: item)
         }
     }
 
@@ -319,6 +398,9 @@ struct SwitcherView: View {
         }
         .onTapGesture {
             onCommitWindow(item)
+        }
+        .contextMenu {
+            actionContextMenu(for: item)
         }
     }
 
@@ -480,6 +562,9 @@ struct SwitcherView: View {
         }
         .onTapGesture {
             onCommitWindow(item)
+        }
+        .contextMenu {
+            actionContextMenu(for: item)
         }
     }
 

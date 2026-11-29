@@ -70,12 +70,12 @@ Baseline recorded 29 November 2026. Priorities and requirement IDs follow the co
 
 | ID | Priority | Status | Evidence and required acceptance |
 | --- | --- | --- | --- |
-| D01 | P1 | MISSING | Activation currently focuses. Verify closing the exact window, selection recovery and unsaved-document dialogs. |
-| D02 | P1 | PARTIAL | Activation restores a minimized window when focusing it. Verify explicit minimize and restore without targeting the wrong window. |
-| D03 | P1 | MISSING | No full-screen action in Activation. Verify enter/exit and disabled unsupported actions. |
-| D04 | P1 | MISSING | Session can quit WindowSwitcher itself. Verify normal quit of the selected app with its save dialog intact. |
-| D05 | P1 | MISSING | No explicit hide/unhide action in Activation. Verify selected app targeting and selection recovery. |
-| D06 | P1 | MISSING | Panel lacks search entry and text mode. Verify local title/app search, empty results, navigation, Escape and no action firing during typing. |
+| D01 | P1 | IMPLEMENTED, UNVERIFIED | `Focuser.perform(.close)` presses the AX close button of the selected window; unavailable in row context menus and via the W key when search is off. Automated: bindings covered by `testSessionActionKeysFireOnlyWhenSearchDisabled`. Physical: close the exact window, selection recovery, unsaved-document dialogs. |
+| D02 | P1 | IMPLEMENTED, UNVERIFIED | `Focuser.perform(.minimizeRestore)` toggles `kAXMinimizedAttribute` on the selected window (context menu + M key with search off). Physical: minimize/restore without targeting the wrong window. |
+| D03 | P1 | IMPLEMENTED, UNVERIFIED | `Focuser.perform(.toggleFullScreen)` toggles the standard AX `AXFullScreen` attribute; apps without the attribute return `.unsupported` and the menu item disables instead of pretending. Physical: enter/exit full screen. |
+| D04 | P1 | IMPLEMENTED, UNVERIFIED | `Focuser.perform(.quitApp)` uses graceful `NSRunningApplication.terminate()`; force-quit is never used, so save dialogs survive. Physical: quit of the selected app. |
+| D05 | P1 | IMPLEMENTED, UNVERIFIED | `Focuser.perform(.hideUnhide)` toggles app hide/unhide via `NSRunningApplication`; app-only entries supported. Physical: selected app targeting and selection recovery. |
+| D06 | P1 | IMPLEMENTED, UNVERIFIED | Search: typed characters are captured by the event tap (panel never takes key focus), matched case-insensitively over title + app name (`testSearchFilteringAndSelectionFollowsVisibleSet`), arrows/Return/Tab navigate results, Escape clears then cancels, Backspace deletes, selection follows the visible set. Documented conflict rule: **typed characters go to search; action keys (W/M/F/Q/H) fire only while search is off** — destructive actions can never be triggered by typing (`testSearchInsertBackspaceAndModifierGuard`, `testSessionActionKeysFireOnlyWhenSearchDisabled`). Search bar is a read-only display of the live query. Physical: search across eligible windows, empty results, no action firing during typing. |
 
 ## E · Previews
 

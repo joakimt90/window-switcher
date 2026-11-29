@@ -750,4 +750,80 @@ final class WindowSwitcherTests: XCTestCase {
         XCTAssertEqual(restored.settings.triggerProfiles, [profile, gesture])
         XCTAssertEqual(restored.settings.activeKeyboardBindings.map { $0.keyCombo }, [cmdTabCombo])
     }
+
+    // MARK: - Batch D: Actions & Search
+
+    func testWindowActionDefaultBindingsAndLabels() {
+        let bindings = WindowAction.defaultBindings
+        XCTAssertEqual(bindings[.close], UInt16(kVK_ANSI_W))
+        XCTAssertEqual(bindings[.minimizeRestore], UInt16(kVK_ANSI_M))
+        XCTAssertEqual(bindings[.toggleFullScreen], UInt16(kVK_ANSI_F))
+        XCTAssertEqual(bindings[.quitApp], UInt16(kVK_ANSI_Q))
+        XCTAssertEqual(bindings[.hideUnhide], UInt16(kVK_ANSI_H))
+        XCTAssertEqual(Set(WindowAction.allCases.map(\.label)).count, WindowAction.allCases.count)
+    }
+
+    func testSessionActionKeysFireOnlyWhenSearchDisabled() {
+        let hk = HotkeyManager()
+        hk.isSwitcherActive = true
+
+        // Search on: the W key types into the search, never triggers the action.
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_ANSI_W), modifiers: [], searchEnabled: true, actionKeys: WindowAction.defaultBindings, isPrintableCharacter: true),
+            .searchInsert
+        )
+
+        // Search off: the configured action key fires; other letters pass through
+        // to the foreground app as before.
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_ANSI_W), modifiers: [], searchEnabled: false, actionKeys: WindowAction.defaultBindings),
+            .action(.close)
+        )
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_ANSI_A), modifiers: [], searchEnabled: false, actionKeys: WindowAction.defaultBindings),
+            .passThrough
+        )
+    }
+
+    func testSearchInsertBackspaceAndModifierGuard() {
+        let hk = HotkeyManager()
+        hk.isSwitcherActive = true
+
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_ANSI_S), modifiers: [], searchEnabled: true, isPrintableCharacter: true),
+            .searchInsert
+        )
+        // Modifier'd keys never insert (command shortcuts stay intact).
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_ANSI_S), modifiers: [.command], searchEnabled: true, isPrintableCharacter: true),
+            .passThrough
+        )
+        // Backspace deletes; with search off it passes through.
+        XCTAssertEqual(hk.keyDownDecision(keyCode: UInt16(kVK_Delete), modifiers: [], searchEnabled: true), .searchBackspace)
+        XCTAssertEqual(hk.keyDownDecision(keyCode: UInt16(kVK_Delete), modifiers: [], searchEnabled: false), .passThrough)
+    }
+
+    func testSearchFilteringAndSelectionFollowsVisibleSet() {
+        let vm = SwitcherViewModel()
+        let w1 = makeWindow(pid: 1, wid: 10, app: "Safari", title: "Web", rank: 0)
+        let w2 = makeWindow(pid: 2, wid: 20, app: "Xcode", title: "Code", rank: 1)
+        vm.load(windows: [w1, w2], settings: .default, backward: false)
+        vm.selectedKey = w2.key
+
+        vm.setSearchQuery("saf")
+        XCTAssertEqual(vm.searchFilteredWindows.map(\.key), [w1.key])
+        XCTAssertEqual(vm.matchesSearch(w1), true)
+        XCTAssertEqual(vm.matchesSearch(w2), false)
+        // The filtered-out selection falls back to the visible set.
+        XCTAssertEqual(vm.selectedWindow?.key, w1.key)
+
+        vm.setSearchQuery("")
+        XCTAssertEqual(vm.searchFilteredWindows.count, 2)
+        vm.selectedKey = w1.key
+        XCTAssertEqual(vm.selectedWindow?.key, w1.key)
+
+        // App-name matching is case-insensitive.
+        vm.setSearchQuery("XCODE")
+        XCTAssertEqual(vm.searchFilteredWindows.map(\.key), [w2.key])
+    }
 }

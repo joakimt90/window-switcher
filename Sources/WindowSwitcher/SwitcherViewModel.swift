@@ -19,6 +19,27 @@ final class SwitcherViewModel: ObservableObject {
     @Published var showStateIndicators: Bool = true
     @Published var hoverSelects: Bool = true
     @Published var minimizedPlacement: MinimizedPlacement = .natural
+    @Published var searchQuery: String = ""
+    @Published var searchEnabled: Bool = true
+
+    /// Case-insensitive substring match over window title and app name (D06).
+    func matchesSearch(_ item: WindowItem) -> Bool {
+        let query = searchQuery.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return true }
+        return item.title.localizedCaseInsensitiveContains(query)
+            || item.appName.localizedCaseInsensitiveContains(query)
+    }
+
+    /// Windows visible in the session: search-filtered when a query is set (D06).
+    var searchFilteredWindows: [WindowItem] {
+        windows.filter(matchesSearch)
+    }
+
+    func setSearchQuery(_ query: String) {
+        guard searchQuery != query else { return }
+        searchQuery = query
+        sanitizeSelection()
+    }
 
     /// Flat list with suspended windows sunk to the end when configured (C07).
     var placedFlatWindows: [WindowItem] {
@@ -37,7 +58,7 @@ final class SwitcherViewModel: ObservableObject {
     var titleEntries: [WindowItem] { placedFlatWindows }
 
     var orderedFlatWindows: [WindowItem] {
-        WindowSorter.flatWindows(from: windows, sortOrder: sortOrder)
+        WindowSorter.flatWindows(from: searchFilteredWindows, sortOrder: sortOrder)
     }
 
     var flatRows: [[WindowItem]] {
@@ -45,7 +66,7 @@ final class SwitcherViewModel: ObservableObject {
     }
 
     var columns: [AppColumn] {
-        SwitcherNavigation.columns(from: windows, sortOrder: sortOrder)
+        SwitcherNavigation.columns(from: searchFilteredWindows, sortOrder: sortOrder)
     }
 
     var groupedColumnRows: [[AppColumn]] {
@@ -53,19 +74,20 @@ final class SwitcherViewModel: ObservableObject {
     }
 
     var selectedWindow: WindowItem? {
-        if let selectedKey, let match = windows.first(where: { $0.key == selectedKey }) {
+        if let selectedKey, let match = searchFilteredWindows.first(where: { $0.key == selectedKey }) {
             return match
         }
-        // Stale or missing key: fall back to the most recent valid window (A10).
-        return orderedFlatWindows.first
+        // Stale, missing or search-filtered-out key: fall back to the most recent
+        // visible window (A10/D06).
+        return placedFlatWindows.first
     }
 
-    /// Drops a stale selection key after the window snapshot changes mid-session,
-    /// keeping the selection on a valid entry instead of a dead reference (A10).
+    /// Drops a selection key that no longer resolves in the visible snapshot
+    /// (closed window, mid-session refresh or active search filter) (A10/D06).
     func sanitizeSelection() {
         guard let key = selectedKey else { return }
-        if !windows.contains(where: { $0.key == key }) {
-            selectedKey = orderedFlatWindows.first?.key
+        if !searchFilteredWindows.contains(where: { $0.key == key }) {
+            selectedKey = placedFlatWindows.first?.key
         }
     }
 
@@ -84,6 +106,8 @@ final class SwitcherViewModel: ObservableObject {
         self.showStateIndicators = settings.showStateIndicators
         self.hoverSelects = settings.hoverSelectionEnabled
         self.minimizedPlacement = settings.minimizedPlacement
+        self.searchQuery = "" // each session starts with a clean search state (D06)
+        self.searchEnabled = settings.searchEnabled
         self.windows = windows
         self.groupByApp = settings.presentationMode.usesGroupedColumns
         self.maxStackRows = settings.maxStackRows

@@ -20,6 +20,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         onCommit: { [weak self] item in
             self?.commitSelection(item)
         },
+        onWindowAction: { [weak self] action, item in
+            self?.performWindowAction(action, on: item)
+        },
         onOutsideClick: { [weak self] in
             self?.cancelSwitcher()
         }
@@ -53,6 +56,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         observeSettings()
 
         hotkeyManager.updateBindings(settingsStore.settings.activeKeyboardBindings)
+        hotkeyManager.searchEnabled = settingsStore.settings.searchEnabled
+        hotkeyManager.sessionActionKeys = settingsStore.settings.sessionActionKeys
 
         permissionsController.onPermissionGranted = { [weak self] in
             self?.activatePrivilegedSubsystems()
@@ -152,7 +157,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             self?.commitCurrentSelection()
         }
         hotkeyManager.onCancel = { [weak self] in
-            self?.cancelSwitcher()
+            guard let self else { return }
+            // D06 rule: Escape clears an active search first, otherwise cancels.
+            if !self.viewModel.searchQuery.isEmpty {
+                self.viewModel.setSearchQuery("")
+            } else {
+                self.cancelSwitcher()
+            }
+        }
+        hotkeyManager.onSearchInput = { [weak self] change in
+            guard let self else { return }
+            if let change {
+                self.viewModel.setSearchQuery(self.viewModel.searchQuery + change)
+            } else if !self.viewModel.searchQuery.isEmpty {
+                self.viewModel.setSearchQuery(String(self.viewModel.searchQuery.dropLast()))
+            }
+        }
+        hotkeyManager.onWindowAction = { [weak self] action in
+            guard let self, let item = self.viewModel.selectedWindow else { return }
+            self.performWindowAction(action, on: item)
         }
         hotkeyManager.isTriggerSuppressed = { [weak self] in
             guard let self else { return false }
@@ -168,6 +191,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             .sink { [weak self] newSettings in
                 guard let self else { return }
                 self.hotkeyManager.updateBindings(newSettings.activeKeyboardBindings)
+                self.hotkeyManager.searchEnabled = newSettings.searchEnabled
+                self.hotkeyManager.sessionActionKeys = newSettings.sessionActionKeys
                 self.updateGestureCapture(for: newSettings)
                 self.viewModel.applySettings(newSettings)
                 let currentScreen = self.windowStore.activeDisplayScreen()
@@ -319,6 +344,31 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         closeSwitcher()
         Focuser.focus(item)
         windowStore.recordFocus(for: item.key)
+    }
+
+    /// Executes a session window action (Batch D) and refreshes the visible
+    /// session so closed/hidden/full-screen changes reflect immediately.
+    private func performWindowAction(_ action: WindowAction, on item: WindowItem) {
+        Focuser.perform(action, on: item)
+        let settings = settingsStore.settings
+        var windows = windowStore.fetchWindows(
+            includeMinimized: true,
+            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
+            scope: .allDisplays,
+            includeWindowlessApps: settings.showWindowlessApps
+        )
+        windows = WindowFilter.filter(
+            windows,
+            ignoredBundleIdentifiers: settings.ignoredBundleIdentifiers,
+            scope: settings.displayScope,
+            activeDisplayID: settings.displayScope == .activeDisplay ? windowStore.activeDisplayID() : nil,
+            includeMinimized: settings.showMinimized,
+            includeHidden: settings.showHiddenWindows,
+            includeFullscreen: settings.showFullscreenWindows
+        )
+        viewModel.windows = windows
+        viewModel.sanitizeSelection()
+        panelController.relayoutIfVisible(on: sessionScreen(), appearance: settings.appearance)
     }
 
     private func cancelSwitcher() {

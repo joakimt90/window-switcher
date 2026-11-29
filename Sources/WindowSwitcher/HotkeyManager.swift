@@ -2,6 +2,14 @@ import Carbon.HIToolbox
 import CoreGraphics
 import Foundation
 
+private extension Character {
+    /// Single printable ASCII character (typed search input, D06).
+    var isPrintableASCII: Bool {
+        guard unicodeScalars.count == 1, let scalar = unicodeScalars.first else { return false }
+        return scalar.value >= 0x20 && scalar.value < 0x7F
+    }
+}
+
 /// Session-level CGEventTap manager reading configured shortcuts from settings.
 /// When hidden: swallows only configured shortcut combos.
 /// When visible: swallows only configured shortcut combos, Tab, arrows, Enter, and Esc.
@@ -32,6 +40,12 @@ final class HotkeyManager {
         case confirm
         /// Switcher is visible and Escape was pressed: swallow and cancel.
         case cancel
+        /// Switcher is visible and a session action key fired (Batch D).
+        case action(WindowAction)
+        /// Switcher is visible, search is on: swallow and delete the last query character.
+        case searchBackspace
+        /// Switcher is visible, search is on: swallow and insert the typed character.
+        case searchInsert
     }
 
     enum KeyUpDecision: Equatable {
@@ -45,10 +59,18 @@ final class HotkeyManager {
     var onConfirm: (() -> Void)?
     var onCancel: (() -> Void)?
     var onTapStatusChanged: ((_ active: Bool) -> Void)?
+    /// Search input (D06): nil deletes the last character, a string inserts it.
+    var onSearchInput: ((_ change: String?) -> Void)?
+    /// Session window action (Batch D), fired only when search is disabled.
+    var onWindowAction: ((_ action: WindowAction) -> Void)?
 
     /// Foreground-app trigger exception (C09): when true, shortcut presses pass
     /// through untouched so native input keeps working (e.g. inside a VM).
     var isTriggerSuppressed: (() -> Bool)?
+
+    /// Search mode and session action keys mirror the settings store.
+    var searchEnabled: Bool = true
+    var sessionActionKeys: [WindowAction: UInt16] = WindowAction.defaultBindings
 
     /// Reflects whether the switcher panel is currently visible.
     var isSwitcherActive: Bool = false {
@@ -82,7 +104,14 @@ final class HotkeyManager {
     /// Evaluates a key-down against the active bindings and switcher session.
     /// When `triggerSuppressed` (foreground exception) a binding match degrades to
     /// pass-through so the shortcut keeps its native meaning (C09).
-    func keyDownDecision(keyCode: UInt16, modifiers: KeyModifiers, triggerSuppressed: Bool = false) -> KeyDownDecision {
+    func keyDownDecision(
+        keyCode: UInt16,
+        modifiers: KeyModifiers,
+        triggerSuppressed: Bool = false,
+        searchEnabled: Bool = false,
+        actionKeys: [WindowAction: UInt16] = [:],
+        isPrintableCharacter: Bool = false
+    ) -> KeyDownDecision {
         if let match = matchBinding(keyCode: keyCode, modifiers: modifiers) {
             if triggerSuppressed {
                 return .passThrough
@@ -106,8 +135,25 @@ final class HotkeyManager {
                 return .confirm
             case kVK_Escape:
                 return .cancel
+            case kVK_Delete:
+                // Search backspace works regardless of other keys (D06).
+                if searchEnabled {
+                    return .searchBackspace
+                }
             default:
                 break
+            }
+
+            // Session action keys fire only while search is off: typed characters
+            // must never trigger destructive actions (D06).
+            if !searchEnabled, let action = actionKeys.first(where: { $0.value == keyCode })?.key {
+                return .action(action)
+            }
+
+            // Search insert: printable characters without command/option/control.
+            if searchEnabled, isPrintableCharacter,
+               !modifiers.contains(.command), !modifiers.contains(.option), !modifiers.contains(.control) {
+                return .searchInsert
             }
         }
 
@@ -145,7 +191,7 @@ final class HotkeyManager {
         case .activateOrCycle(_, let requiredModifiers):
             activeTriggerModifiers = requiredModifiers
             swallowedKeyCodes.insert(keyCode)
-        case .navigate, .confirm, .cancel:
+        case .navigate, .confirm, .cancel, .action, .searchBackspace, .searchInsert:
             swallowedKeyCodes.insert(keyCode)
         case .passThrough:
             break
@@ -232,8 +278,21 @@ final class HotkeyManager {
             return Unmanaged.passUnretained(event)
 
         case .keyDown:
+            var characters = [UniChar](repeating: 0, count: 4)
+            var length = 0
+            event.keyboardGetUnicodeString(maxStringLength: 4, actualStringLength: &length, unicodeString: &characters)
+            let typed = String(utf16CodeUnits: Array(characters.prefix(length)), count: length)
+            let isPrintable = typed.count == 1 && typed.first?.isPrintableASCII == true
+
             let suppressed = isTriggerSuppressed?() ?? false
-            let decision = keyDownDecision(keyCode: keyCode, modifiers: mods, triggerSuppressed: suppressed)
+            let decision = keyDownDecision(
+                keyCode: keyCode,
+                modifiers: mods,
+                triggerSuppressed: suppressed,
+                searchEnabled: searchEnabled,
+                actionKeys: sessionActionKeys,
+                isPrintableCharacter: isPrintable
+            )
             applySessionState(onKeyDown: keyCode, decision: decision)
             switch decision {
             case .activateOrCycle(let backward, _):
@@ -251,6 +310,15 @@ final class HotkeyManager {
                 return nil
             case .cancel:
                 onCancel?()
+                return nil
+            case .action(let action):
+                onWindowAction?(action)
+                return nil
+            case .searchBackspace:
+                onSearchInput?(nil)
+                return nil
+            case .searchInsert:
+                onSearchInput?(typed)
                 return nil
             case .passThrough:
                 break

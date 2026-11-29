@@ -381,6 +381,8 @@ struct SwitcherSettings: Codable, Equatable {
     var hoverSelectionEnabled: Bool = true
     var foregroundTriggerExceptions: [String] = []
     var triggerProfiles: [TriggerProfile]? = nil
+    var searchEnabled: Bool = true
+    var sessionActionKeys: [WindowAction: UInt16] = WindowAction.defaultBindings
 
     static let `default` = SwitcherSettings()
 
@@ -437,6 +439,8 @@ struct SwitcherSettings: Codable, Equatable {
         case hoverSelectionEnabled
         case foregroundTriggerExceptions
         case triggerProfiles
+        case searchEnabled
+        case sessionActionKeys
     }
 
     init(
@@ -462,7 +466,9 @@ struct SwitcherSettings: Codable, Equatable {
         showFullscreenWindows: Bool = true,
         hoverSelectionEnabled: Bool = true,
         foregroundTriggerExceptions: [String] = [],
-        triggerProfiles: [TriggerProfile]? = nil
+        triggerProfiles: [TriggerProfile]? = nil,
+        searchEnabled: Bool = true,
+        sessionActionKeys: [WindowAction: UInt16] = WindowAction.defaultBindings
     ) {
         self.groupByApp = groupByApp
         self.maxStackRows = max(1, maxStackRows)
@@ -487,6 +493,8 @@ struct SwitcherSettings: Codable, Equatable {
         self.hoverSelectionEnabled = hoverSelectionEnabled
         self.foregroundTriggerExceptions = foregroundTriggerExceptions
         self.triggerProfiles = triggerProfiles
+        self.searchEnabled = searchEnabled
+        self.sessionActionKeys = sessionActionKeys
     }
 
     init(from decoder: Decoder) throws {
@@ -527,6 +535,8 @@ struct SwitcherSettings: Codable, Equatable {
         self.hoverSelectionEnabled = try container.decodeIfPresent(Bool.self, forKey: .hoverSelectionEnabled) ?? defaults.hoverSelectionEnabled
         self.foregroundTriggerExceptions = try container.decodeIfPresent([String].self, forKey: .foregroundTriggerExceptions) ?? defaults.foregroundTriggerExceptions
         self.triggerProfiles = try? container.decodeIfPresent([TriggerProfile].self, forKey: .triggerProfiles)
+        self.searchEnabled = try container.decodeIfPresent(Bool.self, forKey: .searchEnabled) ?? defaults.searchEnabled
+        self.sessionActionKeys = (try? container.decode([WindowAction: UInt16].self, forKey: .sessionActionKeys)) ?? defaults.sessionActionKeys
     }
 }
 

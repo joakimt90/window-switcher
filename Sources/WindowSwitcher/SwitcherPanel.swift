@@ -20,6 +20,7 @@ final class SwitcherPanelController {
     private let panel: NonActivatingPanel
     private let viewModel: SwitcherViewModel
     private let onCommit: (WindowItem) -> Void
+    private let onWindowAction: (WindowAction, WindowItem) -> Void
     private let onOutsideClick: () -> Void
     private var hostingView: FirstMouseHostingView<SwitcherView>?
     private var globalClickMonitor: Any?
@@ -32,10 +33,12 @@ final class SwitcherPanelController {
     init(
         viewModel: SwitcherViewModel,
         onCommit: @escaping (WindowItem) -> Void,
+        onWindowAction: @escaping (WindowAction, WindowItem) -> Void,
         onOutsideClick: @escaping () -> Void
     ) {
         self.viewModel = viewModel
         self.onCommit = onCommit
+        self.onWindowAction = onWindowAction
         self.onOutsideClick = onOutsideClick
 
         let p = NonActivatingPanel(
@@ -75,7 +78,8 @@ final class SwitcherPanelController {
             viewModel: viewModel,
             maxPanelWidth: maxWidth,
             maxPanelHeight: maxHeight,
-            onCommitWindow: onCommit
+            onCommitWindow: onCommit,
+            onWindowAction: onWindowAction
         )
 
         if let hosting = hostingView {
