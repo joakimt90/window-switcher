@@ -96,7 +96,7 @@ Five findings from the review of the installed v1.2.0-b3 Batch D release were fi
 
 | ID | Priority | Status | Evidence and required acceptance |
 | --- | --- | --- | --- |
-| E01 | P1 | IMPLEMENTED, UNVERIFIED | Owner approved thumbnails on 29 Nov 2026. `ThumbnailCapture` uses ScreenCaptureKit one-shot image capture, sequential and spaced 100 ms apart, only during a Thumbnails session; cancelling the session stops queued work. Permission denial and capture errors keep app-icon fallback. Frames stay in memory and clear on close. Physical grant, denial, stale request, and icon/title fallback checks remain open. |
+| E01 | P1 | IMPLEMENTED, UNVERIFIED | Owner approved thumbnails on 29 Nov 2026. `ThumbnailCapture` uses ScreenCaptureKit one-shot capture only during a Thumbnails session. Initial work is limited to eight images with selected-window priority; later selections queue on demand. No fixed pause remains. At most ten decoded previews are retained; every window remains navigable with app-icon fallback. Physical speed, grant, denial, protected content, and icon/title fallback checks remain open. |
 | E02 | P1 | MISSING | Full-size selected-window preview is a separate feature, not part of the approved thumbnail batch. Verify preview without activation, placeholder behavior and responsiveness if selected next. |
 | E03 | P2 | BLOCKED | Requires owner approval for capture and optional background work. If approved, verify memory and refresh bounds and idle shutdown. |
 

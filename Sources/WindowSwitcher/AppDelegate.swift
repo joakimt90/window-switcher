@@ -191,6 +191,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func observeSettings() {
+        viewModel.$selectedKey
+            .dropFirst()
+            .sink { [weak self] key in
+                guard let self, let key, self.panelController.isVisible,
+                      self.viewModel.presentationMode == .thumbnails else { return }
+                self.thumbnailCapture.requestPreview(for: key)
+            }
+            .store(in: &cancellables)
+
         settingsStore.$settings
             .receive(on: DispatchQueue.main)
             .sink { [weak self] newSettings in
@@ -334,7 +343,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         panelController.show(on: screen, appearance: settings.appearance)
         if settings.presentationMode == .thumbnails, let sessionID = activeSessionID {
             thumbnailCapture.start(
-                windows: windows,
+                windows: viewModel.placedFlatWindows,
+                selectedKey: viewModel.selectedKey,
                 onImage: { [weak self] key, image in
                     guard let self, self.activeSessionID == sessionID else { return }
                     self.viewModel.thumbnails[key] = image

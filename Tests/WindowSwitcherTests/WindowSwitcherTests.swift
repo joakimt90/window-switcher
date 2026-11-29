@@ -574,6 +574,22 @@ final class WindowSwitcherTests: XCTestCase {
         XCTAssertTrue(vm.thumbnails.isEmpty)
     }
 
+    func testThumbnailCapturePrioritizesSelectionAndBoundsInitialWork() {
+        let windows = (0..<25).map { index in
+            makeWindow(
+                pid: pid_t(index + 1), wid: CGWindowID(index + 1),
+                app: "App", title: "Window \(index)", rank: index
+            )
+        }
+        let candidates = ThumbnailCapture.initialCandidates(
+            from: windows, selectedKey: windows[20].key
+        )
+        XCTAssertEqual(candidates.count, 8)
+        XCTAssertEqual(candidates.first?.key, windows[20].key)
+        XCTAssertEqual(candidates.dropFirst().map(\.key), Array(windows.prefix(7)).map(\.key))
+        XCTAssertEqual(ThumbnailCapture.initialCandidates(from: windows, selectedKey: nil, limit: 0).count, 0)
+    }
+
     func testAutoPanelSizeAdaptsToWindowCount() {
         XCTAssertEqual(SwitcherPanelSize.auto.scale(windowCount: 4), 1.15)
         XCTAssertEqual(SwitcherPanelSize.auto.scale(windowCount: 12), 1.0)
