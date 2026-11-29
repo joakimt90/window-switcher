@@ -775,9 +775,13 @@ private struct IgnoredAppsSettingsTab: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Ignored applications will never appear in the switcher.")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Hide apps from the switcher")
+                        .font(.headline)
+                    Text("Windows from apps on this list will not appear. Add an open app, or choose one from Applications.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
                 Spacer()
                 Menu("Add…") {
                     let available = runningApps.filter {
@@ -804,8 +808,16 @@ private struct IgnoredAppsSettingsTab: View {
             if ignoredInfos.isEmpty {
                 VStack(spacing: 6) {
                     Spacer()
-                    Text("No ignored applications")
+                    Image(systemName: "eye")
+                        .font(.title2)
                         .foregroundStyle(.secondary)
+                    Text("All apps can appear")
+                        .font(.callout.weight(.medium))
+                    Text("Add an app here only if you never want to see its windows in the switcher.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                        .frame(maxWidth: 300)
                     Spacer()
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -856,8 +868,8 @@ private struct IgnoredAppsSettingsTab: View {
         Form {
             Section {
                 HStack {
-                    Text("WindowSwitcher shortcuts stay native inside these apps (e.g. virtual machines).")
-                        .font(.callout)
+                    Text("When one of these apps is active, it handles its own keyboard shortcuts. Its windows can still appear in the switcher. Useful for virtual machines and remote desktops.")
+                        .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
                     Menu("Add…") {
@@ -872,7 +884,7 @@ private struct IgnoredAppsSettingsTab: View {
                 }
 
                 if settingsStore.settings.foregroundTriggerExceptions.isEmpty {
-                    Text("No foreground exceptions")
+                    Text("No exceptions — WindowSwitcher shortcuts work while any app is active.")
                         .foregroundStyle(.secondary)
                 } else {
                     ForEach(settingsStore.settings.foregroundTriggerExceptions, id: \.self) { bundleID in
@@ -891,7 +903,7 @@ private struct IgnoredAppsSettingsTab: View {
                     }
                 }
             } header: {
-                Text("Foreground trigger exceptions")
+                Text("Keyboard shortcut exceptions")
             }
         }
         .onAppear {
