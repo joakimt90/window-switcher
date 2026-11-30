@@ -1,5 +1,71 @@
 # WindowSwitcher completion register
 
+## FINAL-001 gate dashboard — 30 November 2026
+
+The approved contract is `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/COMPLETION_SPEC.md`. Historical A–F entries below remain evidence, but their older priorities and approval assumptions do not override FINAL-001. A source implementation or passing unit test does not establish physical desktop acceptance.
+
+| Gate | State | Current evidence | Required next check |
+| --- | --- | --- | --- |
+| G01 RP1 and Appearance | IN_PROGRESS | Existing 42-test suite and prior Appearance visual checks; installed v1.3.2-b8 has ad-hoc signing. | Physical Command+Tab, reverse, release, cancel, native fallback, gestures, and persistence with Settings closed; then size/theme checks on current revision. |
+| G02 Reliable foundation | IN_PROGRESS | Shared `SwitcherViewModel`, `WindowStore`, `Focuser`, and `HotkeyManager` exist. | Repair the event-tap callback doing window discovery; audit listener recovery, secure input, bounded AX, and focus behavior. |
+| G03 Presentation, profiles, filters | IN_PROGRESS | Four presentation modes, profile migration, app filtering, and state indicators exist in source; older register records narrow tests. | Reconcile all FINAL-001 additions and physical checks after G01/G02. |
+| G04 Actions, navigation, search | IN_PROGRESS | Context menu actions and substring search exist; older register records narrow tests. | Action dots, Fast Search, fuzzy ranking, additional navigation, and safety checks. |
+| G05 Capture and previews | IN_PROGRESS | Session-only ScreenCaptureKit thumbnails exist with eight initial requests and ten-image retention. | Physical capture/permission acceptance, selected-window preview, failure handling, and measurements. |
+| G06 Utility and readiness | IN_PROGRESS | Launch at login and a basic menu bar item exist. | Menu window list, JSON CLI, diagnostics, settings portability, lifecycle checks. |
+| G07 Final acceptance | NOT STARTED | v1.3.2-b8 is installed from previous authorized work; it is not a FINAL-001 accepted candidate. | Final regression, owner acceptance, controlled promotion, replacement trial, and separate AltTab retirement decision. |
+
+**Current overall state: IN_PROGRESS.** No FINAL-001 requirement is promoted to VERIFIED solely from this reconciliation. The first owner input requested is physical Command+Tab behavior on the installed app. G02 source inspection found that `HotkeyManager.handleEvent` invokes the activation callback synchronously, and `AppDelegate.beginSession` performs `WindowStore.fetchWindows` in that callback; this conflicts with WS-014's light-callback requirement and needs a bounded repair after G01. Physical thumbnail speed remains unverified. The newest installed bundle still needs an operational permission check despite a System Settings row showing on.
+
+### FINAL-001 requirement index
+
+This is the conservative intake classification. `PARTIAL` means existing source covers some of the requirement, with the missing behavior or acceptance named below. `MISSING` means the approved feature is absent. Each source key expands to an absolute path in the map immediately after the table. The older A–F register entries provide prior test names, not blanket acceptance for FINAL-001.
+
+| ID | State | Source | Dependency, evidence, and remaining check |
+| --- | --- | --- | --- |
+| WS-001 | PARTIAL | H, A, T | 42 existing tests include routing decisions; physical Command+Tab, gestures, fallback and permission acceptance open. G01 gate. |
+| WS-002 | PARTIAL | V, P, S, T | Appearance persistence/layout tests and prior physical checks; current revision needs full size/theme, wrapping and relaunch acceptance. G01. |
+| WS-010 | PARTIAL | A, W, M, F | Shared session path exists; verify every new entry route reuses discovery/selection/activation. G02. |
+| WS-011 | PARTIAL | W, F, M | Current-Space windows, minimized/hidden/fullscreen/display/windowless paths exist; multi-display and accessory checks open, cross-Space supported path unresolved. G02. |
+| WS-012 | PARTIAL | W, M | MRU and stable keys exist; tab deduplication and disappearing-window behavior need evidence. G02. |
+| WS-013 | PARTIAL | P, A, F | Non-activating panel and close-before-focus path exist; physical cancel/focus and bounded raise recovery open. G02. |
+| WS-014 | PARTIAL | H, A | Tap startup/re-enable code exists; synchronous discovery callback violates light-callback rule. Sleep/wake, invalidation and duplicate-listener checks open. G02. |
+| WS-015 | MISSING | H, A | No verified Secure Input detection/warning path found; non-keyboard routes exist. G02. |
+| WS-016 | PARTIAL | W, F | AX messaging timeouts of 50–80 ms appear in discovery; aggregate latency and unresponsive-app checks unmeasured. G02. |
+| WS-017 | PARTIAL | A, P, V | Permission wording and some labels exist; operational capability, accessibility, adaptations and Norwegian/Sticky Keys checks open. G02. |
+| WS-020 | PARTIAL | V, M, S | Four modes exist; full semantics and physical mode acceptance open. G03. |
+| WS-021 | PARTIAL | M, V, T | Auto scale uses count tiers; 1/3/6/12/25/60 fixtures, aspect and minimum readability checks open. G03. |
+| WS-022 | PARTIAL | W, P, S | Three themes and placement modes exist; placement/filter independence needs multi-display acceptance. G03. |
+| WS-023 | PARTIAL | M, V, S | Minimized/hidden/fullscreen indicators exist; off-Space and ordinal remain unknown under supported APIs. G03. |
+| WS-024 | MISSING | V, S | Optional reliable Dock badge display and toggle absent. G03. |
+| WS-025 | PARTIAL | S, A, T | Profiles, nine-keyboard cap and migration tests exist; all specified overrides and physical isolation need reconciliation. G03. |
+| WS-026 | PARTIAL | W, S, M | App/display filters and some placement/order choices exist; independent state triads and trustworthy Space ordering need work. G03. |
+| WS-027 | PARTIAL | S, W | App exclusion and keyboard bypass exist; scoped wildcard title rules/warnings absent. G03. |
+| WS-028 | PARTIAL | W, F, S | App-only entry activation exists; explicit Activate Only/Reopen option absent. G03. |
+| WS-030 | MISSING | V, S | Context menus exist, but action dots and visibility preference absent. G04. |
+| WS-031 | PARTIAL | F, A, T | Existing close/minimize/fullscreen/hide/quit paths; raise-all, reveal, dot quit confirmation and physical save-dialog safety open. G04. |
+| WS-032 | PARTIAL | V, H, S | Native context actions exist; keyboard-accessible command, rule actions and pause actions absent. G04. |
+| WS-033 | PARTIAL | A, M | Bounded close/quit outcome polling exists; explicit next/previous/retain choice and controlled fixture acceptance open. G04. |
+| WS-034 | PARTIAL | H, M, V | Tab/arrows/click/Return/Escape exist; Home/End, app skip and number selection absent. G04. |
+| WS-035 | MISSING | H, S | Fast-switch delay and no-panel quick release absent. G04. |
+| WS-036 | PARTIAL | M, V, H | Substring search and empty-result tests exist; fuzzy ranking/highlighting/typo tolerance absent. G04. |
+| WS-037 | MISSING | M, S | Learned query-target shortcuts absent. G04. |
+| WS-038 | MISSING | H, S | Modifier-hold Fast Search absent; requires ordinary input/search acceptance first. G04. |
+| WS-040 | PARTIAL | C, A, T | Single-request ScreenCaptureKit queue, eight initial candidates and ten-image retention; failure backoff, metrics and service-failure review open. G05. |
+| WS-041 | PARTIAL | C, V, M | Async still-image tiles/icons/titles/selection exist; dots and adaptive capture acceptance open. G05. |
+| WS-042 | MISSING | C, V, S | Independent selected-window preview Off/Auto/On Demand absent. G05. |
+| WS-043 | PARTIAL | C, V | Permission and capture-error icon fallback exists; protected/minimized/fullscreen/Stage Manager and distortion checks open. G05. |
+| WS-050 | MISSING | A, W | Menu bar has Settings/status/Quit but no grouped window-selection menu. G06. |
+| WS-051 | MISSING | A, W, F | No JSON CLI or secured local IPC. G06. |
+| WS-052 | MISSING | S | Existing settings migration/persistence; versioned import/export and confirmed reset absent. G06. |
+| WS-053 | PARTIAL | A, H, C | Basic permission/status display exists; integrated diagnostics and local failure reporting absent. G06. |
+| WS-054 | PARTIAL | A, H, W | Launch-at-login and shutdown paths exist; wake/display/denial recovery and resource measurements open. G06. |
+| WS-060 | MISSING | ALL | Final requirement acceptance waits on G01–G06 and owner physical checks. G07. |
+| WS-061 | MISSING | ALL | Prior HOMEDEV installs are historical; FINAL-001 candidate promotion waits on acceptance. G07. |
+| WS-062 | MISSING | ALL | Three-day exclusive trial not started. G07. |
+| WS-063 | MISSING | ALL | AltTab retirement requires passed trial and separate owner authorization. G07. |
+
+Source keys: H = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/HotkeyManager.swift`; A = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/AppDelegate.swift`; W = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/WindowStore.swift`; F = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/Focuser.swift`; M = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SwitcherViewModel.swift` and `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/Models.swift`; V = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SwitcherView.swift`; P = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SwitcherPanel.swift`; S = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SettingsStore.swift` and `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/SettingsWindow.swift`; C = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Sources/WindowSwitcher/ThumbnailCapture.swift`; T = `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/Tests/WindowSwitcherTests/WindowSwitcherTests.swift`; ALL = project source, tests, build, bundle and owner acceptance records. No new test or measurement is implied by a source key.
+
 Baseline recorded 29 November 2026. Priorities and requirement IDs follow the completion programme. Source and automated evidence can establish implementation. Runtime verification needs the exact candidate and applicable desktop or hardware checks.
 
 ## Entry gate

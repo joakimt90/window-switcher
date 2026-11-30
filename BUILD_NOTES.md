@@ -1,5 +1,11 @@
 # WindowSwitcher — Build Notes
 
+## FINAL-001 intake (30 November 2026)
+
+- Canonical approved contract copied without rewriting to `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/COMPLETION_SPEC.md`. The active gate dashboard is in `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/tools/window-switcher/COMPLETION_REGISTER.md`; earlier A–F evidence remains historical until reconciled against FINAL-001.
+- Environment inspected: macOS 27.2.1 (26B131), Xcode 27.2 (27B52), macOS SDK 27.2, Apple Swift 6.4.2, Apple Silicon arm64, installed app ad-hoc signed with identifier `com.joakimthomter.WindowSwitcher` and no Team ID. The project has its own Git repository; `main` matched `origin/main` and the worktree was clean before intake. The copied specification and supplied attachment have the same SHA-256 `1fc4bd4617caf65ea9a158876ffca2ac385db918cb9e520723abebb863f6c66b`.
+- G01 physical Command+Tab behavior was requested from the owner. Existing unit results are 42/42 on v1.3.2-b8; no test was rerun because only documentation changed. G02 audit found synchronous window discovery in the event-tap callback; record as WS-014 work rather than claiming a measured input fault. No new Release was built or installed for this documentation intake.
+
 ## How to Build and Run
 
 ### Requirements
