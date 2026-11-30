@@ -101,6 +101,20 @@ enum SwitcherAppearance: String, Codable, CaseIterable {
     var label: String { rawValue.capitalized }
 }
 
+enum PanelBackground: String, Codable, CaseIterable {
+    case frosted
+    case semiTransparent
+    case transparent
+
+    var label: String {
+        switch self {
+        case .frosted: return "Frosted"
+        case .semiTransparent: return "Semi-transparent"
+        case .transparent: return "Transparent"
+        }
+    }
+}
+
 enum SwitcherPanelSize: String, Codable, CaseIterable {
     case small
     case medium
@@ -395,6 +409,7 @@ struct SwitcherSettings: Codable, Equatable {
     var sortOrder: AppSortOrder = .lastUsed
     var trackpadGesture: TrackpadGesture = .disabled
     var appearance: SwitcherAppearance = .system
+    var panelBackground: PanelBackground = .frosted
     var panelSize: SwitcherPanelSize = .medium
     var showWindowlessApps: Bool = false
     var minimizedPlacement: MinimizedPlacement = .natural
@@ -453,6 +468,7 @@ struct SwitcherSettings: Codable, Equatable {
         case sortOrder
         case trackpadGesture
         case appearance
+        case panelBackground
         case panelSize
         case showWindowlessApps
         case minimizedPlacement
@@ -481,6 +497,7 @@ struct SwitcherSettings: Codable, Equatable {
         sortOrder: AppSortOrder = .lastUsed,
         trackpadGesture: TrackpadGesture = .disabled,
         appearance: SwitcherAppearance = .system,
+        panelBackground: PanelBackground = .frosted,
         panelSize: SwitcherPanelSize = .medium,
         showWindowlessApps: Bool = false,
         minimizedPlacement: MinimizedPlacement = .natural,
@@ -507,6 +524,7 @@ struct SwitcherSettings: Codable, Equatable {
         self.sortOrder = sortOrder
         self.trackpadGesture = trackpadGesture
         self.appearance = appearance
+        self.panelBackground = panelBackground
         self.panelSize = panelSize
         self.showWindowlessApps = showWindowlessApps
         self.minimizedPlacement = minimizedPlacement
@@ -542,6 +560,7 @@ struct SwitcherSettings: Codable, Equatable {
         self.sortOrder = try container.decodeIfPresent(AppSortOrder.self, forKey: .sortOrder) ?? defaults.sortOrder
         self.trackpadGesture = try container.decodeIfPresent(TrackpadGesture.self, forKey: .trackpadGesture) ?? defaults.trackpadGesture
         self.appearance = (try? container.decode(SwitcherAppearance.self, forKey: .appearance)) ?? defaults.appearance
+        self.panelBackground = (try? container.decode(PanelBackground.self, forKey: .panelBackground)) ?? defaults.panelBackground
         self.panelSize = (try? container.decode(SwitcherPanelSize.self, forKey: .panelSize)) ?? defaults.panelSize
         self.showWindowlessApps = try container.decodeIfPresent(Bool.self, forKey: .showWindowlessApps) ?? defaults.showWindowlessApps
         self.minimizedPlacement = (try? container.decode(MinimizedPlacement.self, forKey: .minimizedPlacement)) ?? defaults.minimizedPlacement

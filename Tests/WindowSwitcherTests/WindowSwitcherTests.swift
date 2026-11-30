@@ -57,22 +57,31 @@ final class WindowSwitcherTests: XCTestCase {
         let initial = SettingsStore(defaults: defaults, legacyJSONURL: missingLegacy)
         XCTAssertEqual(initial.settings.panelSize, .medium)
         XCTAssertEqual(initial.settings.appearance, .system)
+        XCTAssertEqual(initial.settings.panelBackground, .frosted)
 
         initial.settings.panelSize = .large
         initial.settings.appearance = .dark
+        initial.settings.panelBackground = .semiTransparent
         let restored = SettingsStore(defaults: defaults, legacyJSONURL: missingLegacy)
         XCTAssertEqual(restored.settings.panelSize, .large)
         XCTAssertEqual(restored.settings.appearance, .dark)
+        XCTAssertEqual(restored.settings.panelBackground, .semiTransparent)
+
+        restored.settings.panelBackground = .transparent
+        let transparentRestored = SettingsStore(defaults: defaults, legacyJSONURL: missingLegacy)
+        XCTAssertEqual(transparentRestored.settings.panelBackground, .transparent)
 
         var payload = try XCTUnwrap(defaults.data(forKey: "WindowSwitcher.settings.v2"))
         var json = try XCTUnwrap(JSONSerialization.jsonObject(with: payload) as? [String: Any])
         json["panelSize"] = "unrecognized"
         json["appearance"] = "unrecognized"
+        json["panelBackground"] = "unrecognized"
         payload = try JSONSerialization.data(withJSONObject: json)
         defaults.set(payload, forKey: "WindowSwitcher.settings.v2")
         let recovered = SettingsStore(defaults: defaults, legacyJSONURL: missingLegacy)
         XCTAssertEqual(recovered.settings.panelSize, .medium)
         XCTAssertEqual(recovered.settings.appearance, .system)
+        XCTAssertEqual(recovered.settings.panelBackground, .frosted)
     }
 
     func testPanelSizeChangesWrapping() {

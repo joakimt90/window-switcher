@@ -220,7 +220,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                     )
                     self.viewModel.windows = windows
                     self.viewModel.sanitizeSelection()
-                    self.panelController.relayoutIfVisible(on: self.sessionScreen(), appearance: newSettings.appearance)
+                    self.panelController.relayoutIfVisible(
+                        on: self.sessionScreen(),
+                        appearance: newSettings.appearance,
+                        background: newSettings.panelBackground
+                    )
                 }
             }
             .store(in: &cancellables)
@@ -340,7 +344,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         viewModel.load(windows: windows, settings: settings, backward: backward)
         viewModel.updateLayoutBounds(maxPanelWidth: maxWidth)
         hotkeyManager.isSwitcherActive = true
-        panelController.show(on: screen, appearance: settings.appearance)
+        panelController.show(on: screen, appearance: settings.appearance, background: settings.panelBackground)
         if settings.presentationMode == .thumbnails, let sessionID = activeSessionID {
             thumbnailCapture.start(
                 windows: viewModel.placedFlatWindows,
@@ -444,7 +448,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         )
         viewModel.windows = windows
         viewModel.sanitizeSelection()
-        panelController.relayoutIfVisible(on: sessionScreen(), appearance: settings.appearance)
+        panelController.relayoutIfVisible(
+            on: sessionScreen(),
+            appearance: settings.appearance,
+            background: settings.panelBackground
+        )
     }
 
     private func cancelSwitcher() {

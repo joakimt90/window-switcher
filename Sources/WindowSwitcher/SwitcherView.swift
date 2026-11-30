@@ -5,6 +5,7 @@ struct SwitcherView: View {
     @ObservedObject var viewModel: SwitcherViewModel
     let maxPanelWidth: CGFloat
     let maxPanelHeight: CGFloat
+    let panelBackground: PanelBackground
     let onCommitWindow: (WindowItem) -> Void
     var onWindowAction: ((WindowAction, WindowItem) -> Void)? = nil
 
@@ -22,6 +23,19 @@ struct SwitcherView: View {
     private var appHeaderHeight: CGFloat { 36 * scale }
     private var appHeaderSideWidth: CGFloat { 32 * scale }
     private var panelPadding: CGFloat { SwitcherLayoutGeometry.panelPadding * scale }
+    private var panelBackgroundStyle: AnyShapeStyle {
+        switch panelBackground {
+        case .frosted: return AnyShapeStyle(.ultraThinMaterial)
+        case .semiTransparent: return AnyShapeStyle(Color(nsColor: .windowBackgroundColor).opacity(0.62))
+        case .transparent: return AnyShapeStyle(Color.clear)
+        }
+    }
+    private func tileFill(selected: Bool, normalOpacity: Double, selectedOpacity: Double) -> Color {
+        if panelBackground == .transparent {
+            return Color(nsColor: .windowBackgroundColor).opacity(selected ? 0.86 : 0.68)
+        }
+        return selected ? Color.accentColor.opacity(selectedOpacity) : Color.primary.opacity(normalOpacity)
+    }
 
     var body: some View {
         Group {
@@ -52,7 +66,7 @@ struct SwitcherView: View {
         .padding(panelPadding)
         .background(
             RoundedRectangle(cornerRadius: 14, style: .continuous)
-                .fill(.ultraThinMaterial)
+                .fill(panelBackgroundStyle)
                 .overlay(
                     RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .strokeBorder(Color.primary.opacity(0.14), lineWidth: 1)
@@ -90,7 +104,9 @@ struct SwitcherView: View {
         .padding(.vertical, 4)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(Color.primary.opacity(0.05))
+                .fill(panelBackground == .transparent
+                    ? Color(nsColor: .windowBackgroundColor).opacity(0.86)
+                    : Color.primary.opacity(0.05))
         )
         .accessibilityElement(children: .combine)
         .accessibilityLabel(viewModel.searchQuery.isEmpty ? "Search ready" : "Search: \(viewModel.searchQuery)")
@@ -204,7 +220,9 @@ struct SwitcherView: View {
                     .truncationMode(.tail)
                     .padding(.horizontal, 10)
                     .padding(.vertical, 3)
-                    .background(Capsule().fill(Color.primary.opacity(0.08)))
+                    .background(Capsule().fill(panelBackground == .transparent
+                        ? Color(nsColor: .windowBackgroundColor).opacity(0.86)
+                        : Color.primary.opacity(0.08)))
                     .padding(.bottom, 2)
                     .accessibilityAddTraits(.isSelected)
             }
@@ -227,7 +245,7 @@ struct SwitcherView: View {
         .frame(minWidth: iconSize + 16)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.2) : Color.primary.opacity(0.04))
+                .fill(tileFill(selected: isSelected, normalOpacity: 0.04, selectedOpacity: 0.2))
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
@@ -304,7 +322,9 @@ struct SwitcherView: View {
         .padding(.horizontal, 8)
         .background(
             RoundedRectangle(cornerRadius: 7, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.28) : Color.clear)
+                .fill(panelBackground == .transparent
+                    ? tileFill(selected: isSelected, normalOpacity: 0.68, selectedOpacity: 0.28)
+                    : (isSelected ? Color.accentColor.opacity(0.28) : Color.clear))
                 .overlay(
                     RoundedRectangle(cornerRadius: 7, style: .continuous)
                         .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
@@ -422,7 +442,7 @@ struct SwitcherView: View {
         .frame(width: flatTileWidth, height: flatTileHeight)
         .background(
             RoundedRectangle(cornerRadius: 10, style: .continuous)
-                .fill(isSelected ? Color.accentColor.opacity(0.24) : Color.primary.opacity(0.05))
+                .fill(tileFill(selected: isSelected, normalOpacity: 0.05, selectedOpacity: 0.24))
                 .overlay(
                     RoundedRectangle(cornerRadius: 10, style: .continuous)
                         .strokeBorder(isSelected ? Color.accentColor : Color.clear, lineWidth: 1.5)
@@ -536,7 +556,7 @@ struct SwitcherView: View {
             .frame(height: appHeaderHeight)
             .background(
                 RoundedRectangle(cornerRadius: 8, style: .continuous)
-                    .fill(isColumnActive ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.04))
+                    .fill(tileFill(selected: isColumnActive, normalOpacity: 0.04, selectedOpacity: 0.14))
             )
 
             // Vertical Stack of Windows (scrollable beyond maxStackRows)
@@ -563,7 +583,9 @@ struct SwitcherView: View {
         .frame(width: columnWidth)
         .background(
             RoundedRectangle(cornerRadius: 11, style: .continuous)
-                .fill(Color.primary.opacity(isColumnActive ? 0.06 : 0.03))
+                .fill(panelBackground == .transparent
+                    ? Color(nsColor: .windowBackgroundColor).opacity(0.68)
+                    : Color.primary.opacity(isColumnActive ? 0.06 : 0.03))
                 .overlay(
                     RoundedRectangle(cornerRadius: 11, style: .continuous)
                         .strokeBorder(isColumnActive ? Color.accentColor.opacity(0.45) : Color.clear, lineWidth: 1)

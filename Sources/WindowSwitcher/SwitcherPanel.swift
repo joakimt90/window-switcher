@@ -60,7 +60,7 @@ final class SwitcherPanelController {
         self.panel = p
     }
 
-    func show(on screen: NSScreen?, appearance: SwitcherAppearance) {
+    func show(on screen: NSScreen?, appearance: SwitcherAppearance, background: PanelBackground) {
         switch appearance {
         case .system: panel.appearance = nil
         case .light: panel.appearance = NSAppearance(named: .aqua)
@@ -78,6 +78,7 @@ final class SwitcherPanelController {
             viewModel: viewModel,
             maxPanelWidth: maxWidth,
             maxPanelHeight: maxHeight,
+            panelBackground: background,
             onCommitWindow: onCommit,
             onWindowAction: onWindowAction
         )
@@ -107,9 +108,9 @@ final class SwitcherPanelController {
         }
     }
 
-    func relayoutIfVisible(on screen: NSScreen?, appearance: SwitcherAppearance) {
+    func relayoutIfVisible(on screen: NSScreen?, appearance: SwitcherAppearance, background: PanelBackground) {
         guard panel.isVisible else { return }
-        show(on: screen, appearance: appearance)
+        show(on: screen, appearance: appearance, background: background)
     }
 
     func hide() {

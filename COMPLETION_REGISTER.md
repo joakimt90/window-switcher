@@ -6,7 +6,7 @@ The approved contract is `/Users/joakimthomter/Desktop/10_SYSTEMS/20_PROJECTS/to
 
 | Gate | State | Current evidence | Required next check |
 | --- | --- | --- | --- |
-| G01 RP1 and Appearance | IN_PROGRESS | Existing 42-test suite and prior Appearance visual checks; installed v1.3.2-b8 has ad-hoc signing. | Physical Command+Tab, reverse, release, cancel, native fallback, gestures, and persistence with Settings closed; then size/theme checks on current revision. |
+| G01 RP1 and Appearance | IN_PROGRESS | Existing 42-test suite and prior Appearance visual checks; installed v1.3.2-b8 has ad-hoc signing. A new candidate adds Frosted/Semi-transparent/Transparent panel backgrounds with Frosted as the migration-safe default. | Physical Command+Tab, reverse, release, cancel, native fallback, gestures, and persistence with Settings closed; then size/theme/background checks on the candidate. |
 | G02 Reliable foundation | IN_PROGRESS | Shared `SwitcherViewModel`, `WindowStore`, `Focuser`, and `HotkeyManager` exist. | Repair the event-tap callback doing window discovery; audit listener recovery, secure input, bounded AX, and focus behavior. |
 | G03 Presentation, profiles, filters | IN_PROGRESS | Four presentation modes, profile migration, app filtering, and state indicators exist in source; older register records narrow tests. | Reconcile all FINAL-001 additions and physical checks after G01/G02. |
 | G04 Actions, navigation, search | IN_PROGRESS | Context menu actions and substring search exist; older register records narrow tests. | Action dots, Fast Search, fuzzy ranking, additional navigation, and safety checks. |
@@ -23,7 +23,7 @@ This is the conservative intake classification. `PARTIAL` means existing source 
 | ID | State | Source | Dependency, evidence, and remaining check |
 | --- | --- | --- | --- |
 | WS-001 | PARTIAL | H, A, T | 42 existing tests include routing decisions; physical Command+Tab, gestures, fallback and permission acceptance open. G01 gate. |
-| WS-002 | PARTIAL | V, P, S, T | Appearance persistence/layout tests and prior physical checks; current revision needs full size/theme, wrapping and relaunch acceptance. G01. |
+| WS-002 | PARTIAL | V, P, S, T | Appearance persistence/layout tests and prior physical checks; candidate includes persisted background modes. Current revision needs full size/theme/background, wrapping and relaunch acceptance. G01. |
 | WS-010 | PARTIAL | A, W, M, F | Shared session path exists; verify every new entry route reuses discovery/selection/activation. G02. |
 | WS-011 | PARTIAL | W, F, M | Current-Space windows, minimized/hidden/fullscreen/display/windowless paths exist; multi-display and accessory checks open, cross-Space supported path unresolved. G02. |
 | WS-012 | PARTIAL | W, M | MRU and stable keys exist; tab deduplication and disappearing-window behavior need evidence. G02. |

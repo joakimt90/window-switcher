@@ -255,3 +255,8 @@ All private Accessibility SPI usage is isolated in `Sources/WindowSwitcher/Priva
 - **Visual check.** Computer Use opened Settings → Apps in the installed app. The heading, explanations, two Add menus, and empty-state messages were visible at the normal window size without clipping. No app was added or removed during inspection.
 - **Rollback.** The prior v1.3.1-b7 bundle is content-verified at `/Applications/HOMEDEV/.HOMEDEV_BACKUPS/20261130-004910_WindowSwitcher-before-apps-guidance.tar.gz` (808 KiB; archive SHA-256 `acef87caf46062f7d1beb8868b0691f6b6159fa87ad228bdb65ee7d953750638`; contained executable SHA-256 `1e090c9a3e5530a5fb49a6667fc10c4e20690708b960cb8fb7f072c52f28c878`). The exact former app remains at `/tmp/window-switcher-replaced-20261130-004910.app` (2.8 MiB), pending exact cleanup approval.
 - **Permissions.** The newly installed app still shows its window-control onboarding. Re-adding the exact HOMEDEV bundle in Device Control and Data Access and testing thumbnail speed remain open.
+
+## FINAL-001 G01 appearance candidate — 30 November 2026
+
+- **Panel background.** Settings → Switcher → Appearance now offers Frosted (the existing default), Semi-transparent, and Transparent. Transparent removes only the outer panel surface; search and window tiles retain readable surfaces over busy windows. The choice is independent of System/Light/Dark and persists in the existing settings payload. Older payloads and unknown values fall back to Frosted.
+- **Verification boundary.** The candidate passed 42/42 Swift tests, a Release build, and strict ad-hoc signature verification. Physical appearance, contrast, Command+Tab and gesture checks remain open; the installed HOMEDEV app has not been replaced with this candidate.

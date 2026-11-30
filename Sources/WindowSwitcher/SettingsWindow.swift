@@ -130,6 +130,14 @@ private struct SwitcherSettingsPage: View {
                     }
                 }
                 .pickerStyle(.segmented)
+                Picker("Panel background", selection: $settingsStore.settings.panelBackground) {
+                    ForEach(PanelBackground.allCases, id: \.self) { background in
+                        Text(background.label).tag(background)
+                    }
+                }
+                Text("Frosted is the current look. Semi-transparent shows more behind the panel. Transparent removes the panel surface; window tiles stay visible.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
 
             Section("Windows") {
