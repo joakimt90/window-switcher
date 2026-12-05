@@ -27,7 +27,16 @@ final class SwitcherPanelController {
     private var localClickMonitor: Any?
 
     var isVisible: Bool {
-        panel.isVisible
+        panel.isVisible && !NSApp.isHidden
+    }
+
+    /// Ensures an already-open panel is unhidden and ordered front on the active Space.
+    func ensureOnScreen() {
+        if NSApp.isHidden {
+            NSApp.unhideWithoutActivation()
+        }
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
     }
 
     init(
@@ -50,6 +59,7 @@ final class SwitcherPanelController {
         p.level = .popUpMenu
         p.isFloatingPanel = true
         p.hidesOnDeactivate = false
+        p.worksWhenModal = true
         p.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         p.backgroundColor = .clear
         p.isOpaque = false
@@ -95,17 +105,11 @@ final class SwitcherPanelController {
         resizeAndCenter(on: targetScreen, maxWidth: maxWidth, maxHeight: maxHeight)
         installOutsideClickMonitors()
 
-        if !panel.isVisible {
-            panel.alphaValue = 0
-            panel.orderFrontRegardless()
-            NSAnimationContext.runAnimationGroup { ctx in
-                ctx.duration = 0.06
-                panel.animator().alphaValue = 1
-            }
-        } else {
-            panel.alphaValue = 1
-            panel.orderFrontRegardless()
+        if NSApp.isHidden {
+            NSApp.unhideWithoutActivation()
         }
+        panel.alphaValue = 1
+        panel.orderFrontRegardless()
     }
 
     func relayoutIfVisible(on screen: NSScreen?, appearance: SwitcherAppearance, background: PanelBackground) {

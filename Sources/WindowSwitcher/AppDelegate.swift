@@ -313,6 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     /// scopes and overrides apply; absent overrides use global defaults.
     private func beginSession(with profile: TriggerProfile?, backward: Bool) {
         guard !panelController.isVisible else {
+            panelController.ensureOnScreen()
             viewModel.navigate(backward ? .tabBackward : .tabForward)
             return
         }
