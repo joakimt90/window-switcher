@@ -157,6 +157,77 @@ struct SwitcherView: View {
         }
     }
 
+    /// Compact inline quick-action buttons shown on the selected/hovered tile
+    /// so users can minimize, close a window, or quit an app directly from the
+    /// grid without reaching for a shortcut or context menu.
+    @ViewBuilder
+    private func inlineQuickActions(for item: WindowItem, compact: Bool = false) -> some View {
+        let canMinimize = Focuser.supports(.minimizeRestore, on: item)
+        let canClose = Focuser.supports(.close, on: item)
+        let canQuit = Focuser.supports(.quitApp, on: item)
+        if onWindowAction != nil, canMinimize || canClose || canQuit {
+            HStack(spacing: compact ? 3 : 4) {
+                if canMinimize {
+                    quickActionButton(
+                        systemImage: "minus",
+                        tint: .orange,
+                        help: WindowAction.minimizeRestore.label,
+                        compact: compact
+                    ) {
+                        onWindowAction?(.minimizeRestore, item)
+                    }
+                }
+                if canClose {
+                    quickActionButton(
+                        systemImage: "xmark",
+                        tint: .red,
+                        help: WindowAction.close.label,
+                        compact: compact
+                    ) {
+                        onWindowAction?(.close, item)
+                    }
+                }
+                if canQuit {
+                    quickActionButton(
+                        systemImage: "power",
+                        tint: .primary,
+                        help: "Quit \(item.appName)",
+                        compact: compact
+                    ) {
+                        onWindowAction?(.quitApp, item)
+                    }
+                }
+            }
+            .padding(.horizontal, compact ? 4 : 5)
+            .padding(.vertical, compact ? 2 : 3)
+            .background(
+                Capsule()
+                    .fill(.ultraThinMaterial)
+                    .overlay(Capsule().strokeBorder(Color.primary.opacity(0.16), lineWidth: 0.75))
+            )
+            .shadow(color: .black.opacity(0.18), radius: 3, y: 1)
+        }
+    }
+
+    private func quickActionButton(
+        systemImage: String,
+        tint: Color,
+        help: String,
+        compact: Bool,
+        action: @escaping () -> Void
+    ) -> some View {
+        Button(action: action) {
+            Image(systemName: systemImage)
+                .font(.system(size: (compact ? 9 : 10) * scale, weight: .bold))
+                .foregroundStyle(tint)
+                .frame(width: (compact ? 16 : 18) * scale, height: (compact ? 16 : 18) * scale)
+                .background(Circle().fill(tint.opacity(0.14)))
+        }
+        .buttonStyle(.plain)
+        .help(help)
+        .accessibilityLabel(help)
+    }
+
     /// Truthful compact state indicators (B06). Space numbers are omitted entirely:
     /// macOS exposes no reliable per-window Space via supported APIs (see A05).
     @ViewBuilder
@@ -252,6 +323,19 @@ struct SwitcherView: View {
                 )
         )
         .opacity(column.windows.first?.isHidden == true ? 0.6 : 1.0)
+        .overlay(alignment: .topTrailing) {
+            if isSelected, let first = column.windows.first, Focuser.supports(.quitApp, on: first), onWindowAction != nil {
+                quickActionButton(
+                    systemImage: "power",
+                    tint: .red,
+                    help: "Quit \(column.appName)",
+                    compact: true
+                ) {
+                    onWindowAction?(.quitApp, first)
+                }
+                .padding(4)
+            }
+        }
         .contentShape(Rectangle())
         .accessibilityLabel("\(column.appName), \(column.windows.count) windows")
         .onHover { hovering in
@@ -316,7 +400,11 @@ struct SwitcherView: View {
                 .truncationMode(.tail)
                 .foregroundStyle(.primary)
             Spacer(minLength: 0)
-            stateIndicators(item)
+            if isSelected {
+                inlineQuickActions(for: item, compact: true)
+            } else {
+                stateIndicators(item)
+            }
         }
         .frame(height: rowHeight)
         .padding(.horizontal, 8)
@@ -331,6 +419,12 @@ struct SwitcherView: View {
                 )
         )
         .opacity(item.isMinimized || item.isHidden ? 0.55 : 1.0)
+        .overlay(alignment: .topTrailing) {
+            if isSelected {
+                inlineQuickActions(for: item)
+                    .padding(6)
+            }
+        }
         .contentShape(Rectangle())
         .accessibilityLabel(displayText(item))
         .help(item.title)
@@ -418,7 +512,17 @@ struct SwitcherView: View {
                     }
                 }
                 .frame(width: flatTileWidth - 16 * scale, height: 116 * scale)
-                .clipped()
+                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                .overlay(alignment: .bottomLeading) {
+                    appIconView(item.appIcon, size: 26 * scale)
+                        .padding(3)
+                        .background(
+                            RoundedRectangle(cornerRadius: 7, style: .continuous)
+                                .fill(.ultraThinMaterial)
+                                .shadow(color: .black.opacity(0.28), radius: 3, y: 1)
+                        )
+                        .padding(5)
+                }
             } else {
                 appIconView(item.appIcon, size: 40 * scale)
             }
@@ -449,6 +553,12 @@ struct SwitcherView: View {
                 )
         )
         .opacity(item.isMinimized || item.isHidden ? 0.55 : 1.0)
+        .overlay(alignment: .topTrailing) {
+            if isSelected {
+                inlineQuickActions(for: item)
+                    .padding(6)
+            }
+        }
         .contentShape(Rectangle())
         .accessibilityLabel(displayText(item))
         .help(item.title)
@@ -603,7 +713,11 @@ struct SwitcherView: View {
                 .truncationMode(.tail)
                 .foregroundStyle(.primary)
             Spacer(minLength: 0)
-            stateIndicators(item)
+            if isSelected {
+                inlineQuickActions(for: item, compact: true)
+            } else {
+                stateIndicators(item)
+            }
         }
         .frame(height: rowHeight)
         .padding(.horizontal, 8)
