@@ -22,6 +22,9 @@ final class HotkeyManager {
         case right
         case up
         case down
+        case first
+        case last
+        case selectIndex(Int)
     }
 
     /// Pure result of evaluating a key-down event against the configured bindings
@@ -70,6 +73,7 @@ final class HotkeyManager {
 
     /// Search mode and session action keys mirror the settings store.
     var searchEnabled: Bool = true
+    var hasActiveSearchQuery: Bool = false
     var sessionActionKeys: [WindowAction: UInt16] = WindowAction.defaultBindings
 
     /// Reflects whether the switcher panel is currently visible.
@@ -109,6 +113,7 @@ final class HotkeyManager {
         modifiers: KeyModifiers,
         triggerSuppressed: Bool = false,
         searchEnabled: Bool = false,
+        hasActiveSearchQuery: Bool = false,
         actionKeys: [WindowAction: UInt16] = [:],
         isPrintableCharacter: Bool = false
     ) -> KeyDownDecision {
@@ -131,6 +136,10 @@ final class HotkeyManager {
                 return .navigate(.up)
             case kVK_DownArrow:
                 return .navigate(.down)
+            case kVK_Home:
+                return .navigate(.first)
+            case kVK_End:
+                return .navigate(.last)
             case kVK_Return, kVK_ANSI_KeypadEnter:
                 return .confirm
             case kVK_Escape:
@@ -142,6 +151,13 @@ final class HotkeyManager {
                 }
             default:
                 break
+            }
+
+            // WS-034: 1-9 quick-jump when not actively typing a search query.
+            if !hasActiveSearchQuery,
+               !modifiers.contains(.command), !modifiers.contains(.option), !modifiers.contains(.control),
+               let digitIndex = Self.quickJumpIndex(for: keyCode) {
+                return .navigate(.selectIndex(digitIndex))
             }
 
             // Session action keys fire only while search is off: typed characters
@@ -158,6 +174,21 @@ final class HotkeyManager {
         }
 
         return .passThrough
+    }
+
+    private static func quickJumpIndex(for keyCode: UInt16) -> Int? {
+        switch Int(keyCode) {
+        case kVK_ANSI_1: return 0
+        case kVK_ANSI_2: return 1
+        case kVK_ANSI_3: return 2
+        case kVK_ANSI_4: return 3
+        case kVK_ANSI_5: return 4
+        case kVK_ANSI_6: return 5
+        case kVK_ANSI_7: return 6
+        case kVK_ANSI_8: return 7
+        case kVK_ANSI_9: return 8
+        default: return nil
+        }
     }
 
     /// Whether a key-up should be swallowed (it was part of an intercepted combo,
@@ -238,6 +269,20 @@ final class HotkeyManager {
         return true
     }
 
+    /// WS-014: Sleep/wake recovery — re-enable an existing tap or recreate it
+    /// if WindowServer invalidated the mach port across sleep.
+    @discardableResult
+    func recoverAfterWake() -> Bool {
+        if let tap = eventTap {
+            if CFMachPortIsValid(tap) {
+                CGEvent.tapEnable(tap: tap, enable: true)
+                return true
+            }
+            stop()
+        }
+        return start()
+    }
+
     func stop() {
         if let source = runLoopSource {
             CFRunLoopRemoveSource(CFRunLoopGetMain(), source, .commonModes)
@@ -273,7 +318,10 @@ final class HotkeyManager {
         case .flagsChanged:
             if flagsChangedReleasesSession(modifiers: mods) {
                 activeTriggerModifiers = nil
-                onModifiersReleased?()
+                // WS-014: keep CGEventTap callback light; dispatch focus/commit async.
+                DispatchQueue.main.async { [weak self] in
+                    self?.onModifiersReleased?()
+                }
             }
             return Unmanaged.passUnretained(event)
 
@@ -290,35 +338,50 @@ final class HotkeyManager {
                 modifiers: mods,
                 triggerSuppressed: suppressed,
                 searchEnabled: searchEnabled,
+                hasActiveSearchQuery: hasActiveSearchQuery,
                 actionKeys: sessionActionKeys,
                 isPrintableCharacter: isPrintable
             )
             applySessionState(onKeyDown: keyCode, decision: decision)
             switch decision {
             case .activateOrCycle(let backward, _):
-                if let match = matchBinding(keyCode: keyCode, modifiers: mods) {
-                    onActivateOrCycle?(backward, match.combo)
-                } else {
-                    onActivateOrCycle?(backward, KeyCombo(keyCode: keyCode, modifiers: mods.withoutShift))
+                let combo = matchBinding(keyCode: keyCode, modifiers: mods)?.combo
+                    ?? KeyCombo(keyCode: keyCode, modifiers: mods.withoutShift)
+                // WS-014: dispatch window discovery & panel show off the tap callback
+                // so AX queries never stall WindowServer and trigger tapDisabledByTimeout.
+                DispatchQueue.main.async { [weak self] in
+                    self?.onActivateOrCycle?(backward, combo)
                 }
                 return nil
             case .navigate(let direction):
-                onNavigate?(direction)
+                DispatchQueue.main.async { [weak self] in
+                    self?.onNavigate?(direction)
+                }
                 return nil
             case .confirm:
-                onConfirm?()
+                DispatchQueue.main.async { [weak self] in
+                    self?.onConfirm?()
+                }
                 return nil
             case .cancel:
-                onCancel?()
+                DispatchQueue.main.async { [weak self] in
+                    self?.onCancel?()
+                }
                 return nil
             case .action(let action):
-                onWindowAction?(action)
+                DispatchQueue.main.async { [weak self] in
+                    self?.onWindowAction?(action)
+                }
                 return nil
             case .searchBackspace:
-                onSearchInput?(nil)
+                DispatchQueue.main.async { [weak self] in
+                    self?.onSearchInput?(nil)
+                }
                 return nil
             case .searchInsert:
-                onSearchInput?(typed)
+                DispatchQueue.main.async { [weak self] in
+                    self?.onSearchInput?(typed)
+                }
                 return nil
             case .passThrough:
                 break

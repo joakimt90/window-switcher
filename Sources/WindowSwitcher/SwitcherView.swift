@@ -148,13 +148,33 @@ struct SwitcherView: View {
         .disabled(!Focuser.supports(.close, on: item))
     }
 
-    /// Text shown for a window per the title display choice (B08).
+    /// Text shown for a window per the title display choice (B08), with fuzzy
+    /// match character highlighting when a search query is active (WS-036).
     private func displayText(_ item: WindowItem) -> String {
         switch viewModel.titleDisplay {
         case .windowTitle: return item.title
         case .appName: return item.appName
         case .both: return item.title == item.appName ? item.title : "\(item.title) — \(item.appName)"
         }
+    }
+
+    private func highlightedText(_ raw: String) -> AttributedString {
+        var attributed = AttributedString(raw)
+        let query = viewModel.searchQuery.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty, let match = FuzzyMatcher.match(query: query, in: raw) else {
+            return attributed
+        }
+        let chars = Array(raw)
+        for idx in match.matchedIndices where idx < chars.count {
+            let start = raw.index(raw.startIndex, offsetBy: idx)
+            let end = raw.index(after: start)
+            if let attrStart = AttributedString.Index(start, within: attributed),
+               let attrEnd = AttributedString.Index(end, within: attributed) {
+                attributed[attrStart..<attrEnd].foregroundColor = .accentColor
+                attributed[attrStart..<attrEnd].underlineStyle = .single
+            }
+        }
+        return attributed
     }
 
     /// Compact inline quick-action buttons shown on the selected/hovered tile
@@ -394,7 +414,7 @@ struct SwitcherView: View {
         return HStack(spacing: 8) {
             appIconView(item.appIcon, size: 16 * scale)
                 .frame(width: 20 * scale, alignment: .leading)
-            Text(displayText(item))
+            Text(highlightedText(displayText(item)))
                 .font(.system(size: 12 * scale, weight: isSelected ? .semibold : .regular))
                 .lineLimit(1)
                 .truncationMode(.tail)
@@ -527,7 +547,7 @@ struct SwitcherView: View {
                 appIconView(item.appIcon, size: 40 * scale)
             }
             if viewModel.titleDisplay != .appName {
-                Text(displayText(item))
+                Text(highlightedText(displayText(item)))
                     .font(.system(size: 12 * scale, weight: isSelected ? .semibold : .regular))
                     .lineLimit(2)
                     .multilineTextAlignment(.center)
@@ -707,7 +727,7 @@ struct SwitcherView: View {
         let isSelected = viewModel.selectedKey == item.key
         return HStack(spacing: 8) {
             appIconView(item.appIcon, size: 16 * scale)
-            Text(item.title)
+            Text(highlightedText(item.title))
                 .font(.system(size: 12 * scale, weight: isSelected ? .semibold : .regular))
                 .lineLimit(1)
                 .truncationMode(.tail)

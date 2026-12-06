@@ -1,14 +1,17 @@
 import AppKit
 import ApplicationServices
+import Carbon.HIToolbox
 import Combine
 import Foundation
 
 @main
 @MainActor
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     private var permissionMenuItem: NSMenuItem!
     private var grantPermissionMenuItem: NSMenuItem!
+    private var secureInputMenuItem: NSMenuItem!
+    private var wakeObserver: NSObjectProtocol?
 
     private let settingsStore = SettingsStore()
     private let windowStore = WindowStore()
@@ -58,6 +61,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         setupMenuBar()
         wireCallbacks()
         observeSettings()
+        observeSystemWake()
 
         hotkeyManager.updateBindings(settingsStore.settings.activeKeyboardBindings)
         hotkeyManager.searchEnabled = settingsStore.settings.searchEnabled
@@ -77,6 +81,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     func applicationWillTerminate(_ notification: Notification) {
+        if let wakeObserver {
+            NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
+            self.wakeObserver = nil
+        }
         hotkeyManager.stop()
         gestureManager.stop()
         thumbnailCapture.stop()
@@ -116,6 +124,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         }
 
         let menu = NSMenu()
+        menu.delegate = self
         let permissionName = WindowControlPermission.settingsPaneName()
         permissionMenuItem = NSMenuItem(title: "\(permissionName): Checking…", action: nil, keyEquivalent: "")
         permissionMenuItem.isEnabled = false
@@ -124,6 +133,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         grantPermissionMenuItem = NSMenuItem(title: "Set Up Window Control…", action: #selector(openPermissionsOnboarding), keyEquivalent: "")
         grantPermissionMenuItem.target = self
         menu.addItem(grantPermissionMenuItem)
+
+        // WS-015: hidden unless another app holds macOS Secure Event Input
+        secureInputMenuItem = NSMenuItem(title: "", action: nil, keyEquivalent: "")
+        secureInputMenuItem.isEnabled = false
+        secureInputMenuItem.isHidden = true
+        menu.addItem(secureInputMenuItem)
 
         menu.addItem(.separator())
 
@@ -191,6 +206,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func observeSettings() {
+        viewModel.$searchQuery
+            .sink { [weak self] query in
+                self?.hotkeyManager.hasActiveSearchQuery = !query.trimmingCharacters(in: .whitespaces).isEmpty
+            }
+            .store(in: &cancellables)
+
         viewModel.$selectedKey
             .dropFirst()
             .sink { [weak self] key in
@@ -268,6 +289,39 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
                 }
             }
         }
+    }
+
+    /// WS-014: Re-verify and recover the CGEventTap after macOS sleep/wake.
+    private func observeSystemWake() {
+        wakeObserver = NSWorkspace.shared.notificationCenter.addObserver(
+            forName: NSWorkspace.didWakeNotification,
+            object: nil,
+            queue: .main
+        ) { [weak self] _ in
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                let recovered = self.hotkeyManager.recoverAfterWake()
+                self.updatePermissionUI(granted: recovered)
+            }
+        }
+    }
+
+    /// WS-015: Status text shown in the menu bar when macOS Secure Input is active.
+    nonisolated static func secureInputStatusText(enabled: Bool) -> String? {
+        enabled ? "Secure Input Active — keyboard shortcuts paused" : nil
+    }
+
+    private func refreshSecureInputUI() {
+        if let text = Self.secureInputStatusText(enabled: IsSecureEventInputEnabled()) {
+            secureInputMenuItem.title = text
+            secureInputMenuItem.isHidden = false
+        } else {
+            secureInputMenuItem.isHidden = true
+        }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        refreshSecureInputUI()
     }
 
     private func updatePermissionUI(granted: Bool) {

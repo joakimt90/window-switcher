@@ -1022,4 +1022,106 @@ final class WindowSwitcherTests: XCTestCase {
         )
         XCTAssertEqual(otherAppsAfterFocusChanged.map(\.key), [otherApp.key])
     }
+
+    // MARK: - WS-036 Fuzzy Search Ranking & Highlights
+
+    func testFuzzyMatcherRankingAndIndices() {
+        // Subsequence match across word boundaries
+        let match = FuzzyMatcher.match(query: "kwb", in: "Katana Workbench")
+        XCTAssertNotNil(match)
+        XCTAssertEqual(match?.matchedIndices, [0, 7, 11])
+
+        // Non-matching query returns nil
+        XCTAssertNil(FuzzyMatcher.match(query: "xyz", in: "Katana Workbench"))
+
+        // Prefix/word-boundary match outranks scattered match
+        let tight = FuzzyMatcher.match(query: "ws", in: "WindowSwitcher")!
+        let loose = FuzzyMatcher.match(query: "ws", in: "Awesome notes")!
+        XCTAssertGreaterThan(tight.score, loose.score)
+
+        // SwitcherViewModel preserves fuzzy rank order in orderedFlatWindows
+        let vm = SwitcherViewModel()
+        let wLoose = makeWindow(pid: 1, wid: 1, app: "Notes", title: "Awesome notes", rank: 0)
+        let wTight = makeWindow(pid: 2, wid: 2, app: "WindowSwitcher", title: "WindowSwitcher", rank: 1)
+        vm.load(windows: [wLoose, wTight], settings: .default, backward: false)
+        vm.setSearchQuery("ws")
+        XCTAssertEqual(vm.orderedFlatWindows.map(\.key), [wTight.key, wLoose.key])
+    }
+
+    // MARK: - WS-034 Quick-Jump (1–9) & Home/End Navigation
+
+    func testQuickJumpAndHomeEndDecisions() {
+        let hk = HotkeyManager()
+        hk.isSwitcherActive = true
+        hk.hasActiveSearchQuery = false
+
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_Home), modifiers: [], searchEnabled: true),
+            .navigate(.first)
+        )
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_End), modifiers: [], searchEnabled: true),
+            .navigate(.last)
+        )
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_ANSI_1), modifiers: [], searchEnabled: true, isPrintableCharacter: true),
+            .navigate(.selectIndex(0))
+        )
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_ANSI_9), modifiers: [], searchEnabled: true, isPrintableCharacter: true),
+            .navigate(.selectIndex(8))
+        )
+        // With Cmd held, digit passes through
+        XCTAssertEqual(
+            hk.keyDownDecision(keyCode: UInt16(kVK_ANSI_1), modifiers: [.command], searchEnabled: true, isPrintableCharacter: true),
+            .passThrough
+        )
+
+        // When user is actively typing a search query, digits type into search
+        XCTAssertEqual(
+            hk.keyDownDecision(
+                keyCode: UInt16(kVK_ANSI_3),
+                modifiers: [],
+                searchEnabled: true,
+                hasActiveSearchQuery: true,
+                isPrintableCharacter: true
+            ),
+            .searchInsert
+        )
+    }
+
+    func testViewModelQuickJumpAndHomeEndAcrossModes() {
+        let w1 = makeWindow(pid: 1, wid: 1, app: "App1", title: "First", rank: 0)
+        let w2 = makeWindow(pid: 2, wid: 2, app: "App2", title: "Second", rank: 1)
+        let w3 = makeWindow(pid: 3, wid: 3, app: "App3", title: "Third", rank: 2)
+
+        for mode in PresentationMode.allCases {
+            var settings = SwitcherSettings.default
+            settings.presentationMode = mode
+            let vm = SwitcherViewModel()
+            vm.load(windows: [w1, w2, w3], settings: settings, backward: false)
+
+            vm.navigate(.last)
+            XCTAssertEqual(vm.selectedKey, w3.key, "mode \(mode) .last")
+
+            vm.navigate(.first)
+            XCTAssertEqual(vm.selectedKey, w1.key, "mode \(mode) .first")
+
+            vm.navigate(.selectIndex(1))
+            XCTAssertEqual(vm.selectedKey, w2.key, "mode \(mode) .selectIndex(1)")
+
+            // Out-of-bounds index leaves selection unchanged
+            vm.navigate(.selectIndex(8))
+            XCTAssertEqual(vm.selectedKey, w2.key, "mode \(mode) out-of-bounds")
+        }
+    }
+
+    // MARK: - WS-015 Secure Input Status Indicator
+
+    func testSecureInputStatusText() {
+        XCTAssertNil(AppDelegate.secureInputStatusText(enabled: false))
+        let text = AppDelegate.secureInputStatusText(enabled: true)
+        XCTAssertNotNil(text)
+        XCTAssertTrue(text?.contains("Secure Input") == true)
+    }
 }

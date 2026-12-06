@@ -27,17 +27,30 @@ final class SwitcherViewModel: ObservableObject {
     @Published var thumbnails: [WindowKey: NSImage] = [:]
     @Published var thumbnailStatus: String? = nil
 
-    /// Case-insensitive substring match over window title and app name (D06).
+    /// Fuzzy subsequence match over window title and app name (WS-036).
     func matchesSearch(_ item: WindowItem) -> Bool {
         let query = searchQuery.trimmingCharacters(in: .whitespaces)
         guard !query.isEmpty else { return true }
-        return item.title.localizedCaseInsensitiveContains(query)
-            || item.appName.localizedCaseInsensitiveContains(query)
+        return FuzzyMatcher.score(query: query, title: item.title, appName: item.appName) != nil
     }
 
-    /// Windows visible in the session: search-filtered when a query is set (D06).
+    /// Windows visible in the session: fuzzy-matched and ranked by score when a
+    /// query is set (WS-036), preserving base order when search is empty.
     var searchFilteredWindows: [WindowItem] {
-        windows.filter(matchesSearch)
+        let query = searchQuery.trimmingCharacters(in: .whitespaces)
+        guard !query.isEmpty else { return windows }
+        let scored: [(WindowItem, Int)] = windows.compactMap { item in
+            guard let score = FuzzyMatcher.score(query: query, title: item.title, appName: item.appName) else {
+                return nil
+            }
+            return (item, score)
+        }
+        return scored
+            .sorted { lhs, rhs in
+                if lhs.1 != rhs.1 { return lhs.1 > rhs.1 }
+                return lhs.0.mruRank < rhs.0.mruRank
+            }
+            .map(\.0)
     }
 
     func setSearchQuery(_ query: String) {
@@ -74,7 +87,12 @@ final class SwitcherViewModel: ObservableObject {
     var titleEntries: [WindowItem] { placedFlatWindows }
 
     var orderedFlatWindows: [WindowItem] {
-        WindowSorter.flatWindows(from: searchFilteredWindows, sortOrder: sortOrder)
+        // WS-036: when a search query is active, preserve fuzzy-relevance ranking
+        // instead of re-sorting by recency/alphabetical.
+        if !searchQuery.trimmingCharacters(in: .whitespaces).isEmpty {
+            return searchFilteredWindows
+        }
+        return WindowSorter.flatWindows(from: searchFilteredWindows, sortOrder: sortOrder)
     }
 
     var flatRows: [[WindowItem]] {
@@ -183,6 +201,38 @@ final class SwitcherViewModel: ObservableObject {
     }
 
     func navigate(_ direction: HotkeyManager.NavigationDirection) {
+        // WS-034: Home / End / 1-9 quick-jump across all presentation modes.
+        switch direction {
+        case .first:
+            if presentationMode == .applicationIcons {
+                selectedKey = iconEntries.first?.windows.first?.key
+            } else {
+                selectedKey = placedFlatWindows.first?.key
+            }
+            return
+        case .last:
+            if presentationMode == .applicationIcons {
+                selectedKey = iconEntries.last?.windows.first?.key
+            } else {
+                selectedKey = placedFlatWindows.last?.key
+            }
+            return
+        case .selectIndex(let idx):
+            if presentationMode == .applicationIcons {
+                if iconEntries.indices.contains(idx) {
+                    selectedKey = iconEntries[idx].windows.first?.key
+                }
+            } else {
+                let items = placedFlatWindows
+                if items.indices.contains(idx) {
+                    selectedKey = items[idx].key
+                }
+            }
+            return
+        default:
+            break
+        }
+
         switch presentationMode {
         case .applicationIcons:
             switch direction {
@@ -199,6 +249,8 @@ final class SwitcherViewModel: ObservableObject {
                 let idx = appWindows.firstIndex(where: { $0.key == selectedKey }) ?? 0
                 let delta = direction == .down ? 1 : -1
                 selectedKey = appWindows[(idx + delta + appWindows.count) % appWindows.count].key
+            case .first, .last, .selectIndex:
+                break
             }
         case .titles:
             // Compact single-column list: every axis steps through the list.
@@ -234,6 +286,8 @@ final class SwitcherViewModel: ObservableObject {
                     current: selectedKey, windows: searchFilteredWindows, groupByApp: groupByApp,
                     down: false, sortOrder: sortOrder, flatItemsPerRow: flatItemsPerRow
                 )
+            case .first, .last, .selectIndex:
+                break
             }
         }
     }
