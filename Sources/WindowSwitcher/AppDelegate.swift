@@ -252,9 +252,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func activatePrivilegedSubsystems() {
-        permissionPollTimer?.invalidate()
-        permissionPollTimer = nil
-
         windowStore.startTracking()
         // Report permission state from the actual event tap. AXIsProcessTrusted()
         // can lag behind an effective grant on macOS 27.x, while CGEventTap creation
@@ -262,6 +259,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         hotkeyManager.start()
         updateGestureCapture(for: settingsStore.settings)
         updatePermissionUI(granted: hotkeyManager.isRunning)
+        startBackgroundPermissionCheck()
     }
 
     private func updateGestureCapture(for settings: SwitcherSettings) {
@@ -275,10 +273,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     private func startBackgroundPermissionCheck() {
-        permissionPollTimer?.invalidate()
+        guard permissionPollTimer == nil else { return }
         permissionPollTimer = Timer.scheduledTimer(withTimeInterval: 1.5, repeats: true) { [weak self] _ in
             Task { @MainActor [weak self] in
                 guard let self else { return }
+                guard !self.hotkeyManager.isRunning else { return }
                 // Attempt tap creation directly instead of trusting a possibly-stale
                 // AXIsProcessTrusted() read: tapCreate returns nil until the grant is
                 // effective, so a successful start is the authoritative enablement
@@ -286,6 +285,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 if self.hotkeyManager.start() {
                     self.permissionsController.close()
                     self.activatePrivilegedSubsystems()
+                } else {
+                    self.updatePermissionUI(granted: false)
                 }
             }
         }

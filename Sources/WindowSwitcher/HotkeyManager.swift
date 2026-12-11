@@ -96,7 +96,8 @@ final class HotkeyManager {
     private var runLoopSource: CFRunLoopSource?
 
     var isRunning: Bool {
-        eventTap != nil
+        guard let eventTap else { return false }
+        return CFMachPortIsValid(eventTap) && CGEvent.tapIsEnabled(tap: eventTap)
     }
 
     func updateBindings(_ newBindings: [ShortcutBinding]) {
@@ -231,8 +232,14 @@ final class HotkeyManager {
 
     @discardableResult
     func start() -> Bool {
-        if eventTap != nil {
-            return true
+        if let eventTap {
+            if CFMachPortIsValid(eventTap) {
+                CGEvent.tapEnable(tap: eventTap, enable: true)
+                if CGEvent.tapIsEnabled(tap: eventTap) {
+                    return true
+                }
+            }
+            stop()
         }
 
         let mask: CGEventMask =
@@ -265,21 +272,15 @@ final class HotkeyManager {
 
         self.eventTap = tap
         self.runLoopSource = source
-        onTapStatusChanged?(true)
-        return true
+        let running = isRunning
+        onTapStatusChanged?(running)
+        return running
     }
 
     /// WS-014: Sleep/wake recovery — re-enable an existing tap or recreate it
     /// if WindowServer invalidated the mach port across sleep.
     @discardableResult
     func recoverAfterWake() -> Bool {
-        if let tap = eventTap {
-            if CFMachPortIsValid(tap) {
-                CGEvent.tapEnable(tap: tap, enable: true)
-                return true
-            }
-            stop()
-        }
         return start()
     }
 
